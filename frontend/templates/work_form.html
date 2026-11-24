@@ -1,0 +1,19 @@
+{% extends 'base.html' %}
+{% from 'ui.html' import field, title_block with context %}
+{% block body %}
+<a class="back" href="{{ url_for('works') }}">‹ К календарю</a>
+{{ title_block('Запланировать работу', 'Задайте объект, вид работы, срок и подрядчика') }}
+<form method="post" class="panel form-panel">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="form-grid">
+    <label class="field"><span>Отделение</span><select name="site_id" data-site-choice required><option value="">Выберите отделение</option>{% for row in sites %}<option value="{{ row.id }}"{% if (row.id|string) == (form.get('site_id','')|string) %} selected{% endif %}>{{ row.code }} · {{ row.name }}</option>{% endfor %}</select></label>
+    <label class="field"><span>Вид работы</span><select name="type_id" required>{% for item in work_types %}<option value="{{ item.id }}"{% if (item.id|string) == (form.get('type_id')|string) %} selected{% endif %}>{{ item.name }}</option>{% endfor %}</select></label>
+    {{ field('Название','title',form.get('title','')) }}
+    {{ field('Дата выполнения','due',form.get('due',now),type='date') }}
+    {{ field('Подрядчик или бригада','contractor',form.get('contractor',''),required=false) }}
+    <label class="field"><span>Оборудование</span><select name="asset_id" data-asset-choice><option value="">Общая работа по отделению</option>{% for asset in assets %}<option value="{{ asset.id }}" data-site="{{ asset.site_id }}"{% if (asset.id|string) == (form.get('asset_id')|string) %} selected{% endif %}>{{ asset.name }}</option>{% endfor %}</select></label>
+  </div>
+  <label class="field"><span>Что нужно сделать</span><textarea name="description" rows="4" maxlength="600">{{ form.get('description','') }}</textarea></label>
+  <button class="button primary" type="submit">Сохранить работу</button>
+</form>
+{% endblock %}

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ru" data-type="software">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="page-type" content="software">
+  <meta name="site-kind" content="software">
+  <meta name="description" content="Учёт ресурсов и эксплуатация сети почтовых отделений.">
+  <title>{{ title }} · Энергоконтроль</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+  <script defer src="{{ url_for('static', filename='app.js') }}"></script>
+</head>
+<body>
+{% from 'ui.html' import icon %}
+<a href="#main" class="skip">Перейти к содержанию</a>
+<header class="masthead">
+  <div class="shell top-nav">
+    <a class="brand" href="{{ url_for('home') }}">
+      <span class="brand-icon">{{ icon('bolt') }}</span>
+      <span>Энергоконтроль <small>Эксплуатация отделений</small></span>
+    </a>
+    <details class="role-switch">
+      <summary>{{ icon('user') }} <span>{{ roles[role][0] }}</span> {{ icon('chevron') }}</summary>
+      <div class="role-menu">
+        <p>Демонстрационные роли</p>
+        {% for key, item in roles.items() %}
+        <form action="{{ url_for('change_role') }}" method="post">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button class="role-choice{% if key == role %} chosen{% endif %}" name="role" value="{{ key }}">
+            {{ item[0] }} <small>{{ item[1] }}</small>
+          </button>
+        </form>
+        {% endfor %}
+      </div>
+    </details>
+  </div>
+  <nav aria-label="Основные разделы" class="shell tabs">
+    {% for route, label, ico, prefix in [('home','Обзор','grid','/'),('sites','Отделения','building','/sites'),('readings','Показания','gauge','/readings'),('analytics','Аналитика','chart','/analytics'),('works','Работы','calendar','/works'),('settings','Настройки','settings','/settings')] %}
+      {% set selected = request.path == '/' if prefix == '/' else request.path.startswith(prefix) %}
+      <a href="{{ url_for(route) }}"{% if selected %} aria-current="page"{% endif %}>{{ icon(ico) }}{{ label }}</a>
+    {% endfor %}
+  </nav>
+</header>
+<main id="main" class="shell main-area">
+  {% with notices = get_flashed_messages(with_categories=true) %}
+    {% for category, message in notices %}<div class="notice {{ category }}" role="{{ 'alert' if category == 'error' else 'status' }}">{{ icon('info' if category == 'error' else 'check') }}{{ message }}</div>{% endfor %}
+  {% endwith %}
+  {% block body %}{% endblock %}
+</main>
+<footer class="shell footer"><span>Энергоконтроль</span><span>Демонстрационные данные · {{ roles[role][0] }}</span><a href="{{ url_for('openapi') }}">Документация API</a></footer>
+</body>
+</html>

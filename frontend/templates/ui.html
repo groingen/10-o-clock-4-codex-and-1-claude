@@ -1,0 +1,108 @@
+{% macro icon(name) -%}
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+{% if name == 'bolt' %}<path d="M13 2 4.5 13H11l-1 9 9.5-12H13l1-8Z"/>
+{% elif name == 'grid' %}<rect x="3" y="3" width="7" height="7" rx="1.3"/><rect x="14" y="3" width="7" height="7" rx="1.3"/><rect x="3" y="14" width="7" height="7" rx="1.3"/><rect x="14" y="14" width="7" height="7" rx="1.3"/>
+{% elif name == 'building' %}<path d="M3 21h18M5 21V7l7-4 7 4v14M9 10h1m4 0h1m-6 4h1m4 0h1m-5 7v-4h4v4"/>
+{% elif name == 'gauge' %}<path d="M4.6 19a9 9 0 1 1 14.8 0H4.6ZM12 15l4-4M7 13h1m4-6v1m4 5h1"/>
+{% elif name == 'chart' %}<path d="M3 3v17h18M7 16l4-5 4 2 5-7"/>
+{% elif name == 'calendar' %}<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-13 5h2m4 0h2"/>
+{% elif name == 'settings' %}<path d="M4 7h16M4 12h16M4 17h16"/><path d="M8 5v4m7 1v4m-5 1v4" stroke-width="3.3"/>
+{% elif name == 'user' %}<circle cx="12" cy="8" r="3.2"/><path d="M5 20v-1a7 7 0 0 1 14 0v1"/>
+{% elif name == 'chevron' %}<path d="m7 10 5 5 5-5"/>
+{% elif name == 'plus' %}<path d="M12 5v14M5 12h14"/>
+{% elif name == 'arrow' %}<path d="M4 12h15m-6-6 6 6-6 6"/>
+{% elif name == 'clipboard' %}<rect x="5" y="5" width="14" height="16" rx="2"/><path d="M9 4h6v3H9zM9 12h6m-6 4h6"/>
+{% elif name == 'check' %}<path d="m5 12 4 4L19 6"/>
+{% elif name == 'alert' %}<path d="M12 3 2.8 19h18.4L12 3Zm0 6v4m0 3h.01"/>
+{% elif name == 'info' %}<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>
+{% elif name == 'ruby' %}<path d="M8 21V4h6a4 4 0 0 1 0 8H5m0 4h9"/>
+{% elif name == 'water' %}<path d="M12 3c3 4 6.5 7.7 6.5 12a6.5 6.5 0 1 1-13 0C5.5 10.7 9 7 12 3Z"/>
+{% elif name == 'fire' %}<path d="M13 2c0 6-5 6-5 11-1-1-1-2-1-3-5 4-3 11 5 11s9-8 5-11c0 2-2 3-3 3 2-4 1-8-1-11Z"/>
+{% elif name == 'search' %}<circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 5 5"/>
+{% elif name == 'download' %}<path d="M12 3v12m-4-4 4 4 4-4M4 16v4h16v-4"/>
+{% elif name == 'upload' %}<path d="M12 16V4m-4 4 4-4 4 4M4 16v4h16v-4"/>
+{% else %}<path d="M5 12h14"/>{% endif %}
+</svg>
+{%- endmacro %}
+
+{% macro field(label, name, value='', type='text', required=true, placeholder='', attrs='') -%}
+<label class="field"><span>{{ label }}</span><input type="{{ type }}" name="{{ name }}" value="{{ value if value is not none else '' }}" placeholder="{{ placeholder }}"{% if required %} required{% endif %} {{ attrs|safe }}></label>
+{%- endmacro %}
+
+{% macro filters(opts, resource=true, comparison=true, location=true, site_type=false) -%}
+<form method="get" class="filters" aria-label="Фильтры отчёта">
+  {% if resource %}<label class="field"><span>Ресурс</span><select name="resource">
+    {% for res in opts.resource_list %}<option value="{{ res.code }}"{% if res.code == opts.resource.code %} selected{% endif %}>{{ res.name }}</option>{% endfor %}
+  </select></label>
+  <label class="field"><span>Период</span><input type="month" name="month" value="{{ opts.month }}" required></label>{% endif %}
+  {% if comparison %}<label class="field"><span>Сравнить с</span><select name="compare"><option value="month">Предыдущим месяцем</option><option value="year"{% if opts.mode == 'year' %} selected{% endif %}>Тем же месяцем год назад</option></select></label>{% endif %}
+  {% if location %}<label class="field"><span>Регион</span><select name="region"><option value="">Вся доступная сеть</option>
+    {% for region in opts.regions %}<option{% if opts.region == region %} selected{% endif %}>{{ region }}</option>{% endfor %}
+  </select></label>{% endif %}
+  {% if site_type %}<label class="field"><span>Тип объекта</span><select name="type"><option value="">Все типы</option>
+    {% for kind in opts.types %}<option value="{{ kind.id }}"{% if kind.id|string == opts.type_id %} selected{% endif %}>{{ kind.name }}</option>{% endfor %}
+  </select></label>{% endif %}
+  <button class="button secondary" type="submit">Применить</button>
+</form>
+{%- endmacro %}
+
+{% macro title_block(title, subtitle) -%}
+<header class="page-heading" data-enter><div><h1>{{ title }}</h1>{% if subtitle %}<p>{{ subtitle }}</p>{% endif %}</div>{{ caller() if caller is defined else '' }}</header>
+{%- endmacro %}
+
+{% macro metric(label, value, aux, ico='bolt', tone='blue') -%}
+<div class="metric"><div class="metric-top"><span class="metric-icon {{ tone }}">{{ icon(ico) }}</span><span>{{ label }}</span></div><strong>{{ value }}</strong><small>{{ aux }}</small></div>
+{%- endmacro %}
+
+{% macro chart(report, res) -%}
+<section class="panel chart-panel">
+  <div class="panel-title"><div><h2>Динамика потребления</h2><p>{{ res.name }} · {{ res.detail }}</p></div><span class="key"><i></i> Расход</span></div>
+  {% if report.series|selectattr('value','ne',none)|list %}
+    <div class="plot" data-chart='{{ report.series|tojson }}' data-unit="{{ res.detail }}"></div>
+    <details class="chart-data"><summary>Значения по месяцам</summary><ul>{% for entry in report.series %}<li>{{ month_label(entry.month) }}: {{ number(entry.value / 1000, 2) if entry.value is not none else '—' }} {{ res.detail }} · объектов {{ entry.count }}</li>{% endfor %}</ul></details>
+  {% else %}<div class="empty">За этот период пока нет достаточной истории показаний.</div>{% endif %}
+</section>
+{%- endmacro %}
+
+{% macro alerts(entries, limit=999) -%}
+  {% for item in entries[:limit] %}
+  <article class="alert-row">
+    <span class="alert-icon">{{ icon('alert') }}</span>
+    <div>
+      <a class="item-title" href="{{ url_for('site_detail', site_id=item.site.id, resource=item.resource.code) }}">{{ item.site.name }}</a>
+      <p>{{ item.resource.name }} · {{ item.site.region }}</p>
+      <details>
+        <summary>Почему вырос расход</summary>
+        <p>{{ number(item.actual/1000, 2) }} {{ item.resource.detail }} при ориентире {{ number(item.baseline/1000, 2) }} {{ item.resource.detail }} ({{ item.based_on }}). {{ item.detail }}</p>
+        {% if item.cents is not none %}<p>Потенциал экономии {{ number(item.excess/1000,3) }} {{ item.resource.detail }} × {{ number(item.rate/10000,4) }} ₽ = {{ number(item.cents/100,2) }} ₽ за период.</p>{% else %}<p>Для оценки в рублях задайте тариф.</p>{% endif %}
+        {% if can('work') %}<a href="{{ url_for('work_new', site=item.site.id, title=item.title, detail=item.detail) }}">Запланировать проверку</a>{% endif %}
+      </details>
+    </div>
+    <span class="flag warn">+{{ number(item.percent) }}%</span>
+  </article>
+  {% else %}<div class="empty">Перерасход выше порога 20% среди сопоставимых наблюдений не найден.</div>{% endfor %}
+{%- endmacro %}
+
+{% macro works_table(rows, actions=true) -%}
+<div class="table-wrap"><table>
+  <thead><tr><th>Работа</th><th>Отделение</th><th>Подрядчик</th><th>Срок</th><th>Статус</th>{% if actions and can('work') %}<th>Действие</th>{% endif %}</tr></thead>
+  <tbody>{% for work in rows %}
+  <tr id="work-{{ work.id }}">
+    <td><strong>{{ work.title }}</strong><small>{{ work.kind }}</small>{% if work.description %}<details><summary>Примечание</summary><p>{{ work.description }}</p></details>{% endif %}</td>
+    <td><a href="{{ url_for('site_detail',site_id=work.site_id) }}">{{ work.site_code }}</a></td>
+    <td>{{ work.contractor or '—' }}</td>
+    <td><time datetime="{{ work.due }}">{{ work.due[8:10] }}.{{ work.due[5:7] }}.{{ work.due[:4] }}</time></td>
+    <td><span class="flag {{ 'good' if work.state == 'done' else 'warn' if work.due < now else 'neutral' }}">{{ states[work.state] }}</span>
+      {% if work.finished %}<small>Факт · {{ work.finished }}</small>
+      {% elif work.due < now %}<small class="up">Срок прошёл</small>
+      {% elif work.due <= reminder %}<small>Срок в ближайшие 7 дней</small>{% endif %}
+    </td>
+    {% if actions and can('work') %}<td><form class="status-form" action="{{ url_for('work_state',work_id=work.id) }}" method="post">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <select aria-label="Статус работы {{ work.title }}" name="state">{% for key,label in states.items() %}<option value="{{ key }}"{% if key == work.state %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+      <button type="submit" class="button mini secondary">Сохранить</button>
+    </form></td>{% endif %}
+  </tr>
+  {% else %}<tr><td colspan="6" class="empty">На этот период работ пока нет.</td></tr>{% endfor %}</tbody>
+</table></div>
+{%- endmacro %}

@@ -1,0 +1,159 @@
+import csv
+import io
+from datetime import date, datetime
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from zipfile import ZipFile
+
+from openpyxl import load_workbook
+from openpyxl.utils.exceptions import InvalidFileException
+
+from .db import shift_month
+from .metrics import month_usage
+
+COLUMNS = ("site_code", "resource", "month", "value", "visitors", "previous_final")
+
+
+class InputError(ValueError):
+    pass
+
+
+def required(value, label, limit=120):
+    text = str(value or "").strip()
+    if not text or len(text) > limit:
+        raise InputError(f"Поле «{label}» должно содержать от 1 до {limit} символов.")
+    return text
+
+
+def optional(value, label, limit=240):
+    text = str(value or "").strip()
+    if len(text) > limit:
+        raise InputError(f"Поле «{label}» слишком длинное.")
+    return text
+
+
+def as_number(value, label, scale=1, min_value=0, max_value=1_000_000_000):
+    try:
+        number = Decimal(str(value).strip().replace(",", ".").replace(" ", ""))
+        if not number.is_finite() or not Decimal(str(min_value)) <= number <= max_value:
+            raise InvalidOperation
+        scaled = number * scale
+        if scaled != scaled.to_integral_value(rounding=ROUND_HALF_UP):
+            raise InvalidOperation
+        return int(scaled)
+    except (InvalidOperation, TypeError, ValueError):
+        raise InputError(f"Проверьте число в поле «{label}» и допустимую точность.") from None
+
+
+def as_month(value):
+    if isinstance(value, (date, datetime)):
+        value = value.strftime("%Y-%m")
+    value = str(value or "").strip()
+    try:
+        parsed = date.fromisoformat(value + "-01")
+    except ValueError:
+        raise InputError("Месяц нужен в формате ГГГГ-ММ.") from None
+    if parsed.year < 1902 or parsed.year > 2100:
+        raise InputError("Допустимый диапазон месяцев — с 1902 по 2100 год.")
+    return value
+
+
+def as_date(value):
+    value = str(value or "").strip()
+    try:
+        return date.fromisoformat(value).isoformat()
+    except ValueError:
+        raise InputError("Укажите дату в формате ГГГГ-ММ-ДД.") from None
+
+
+def imported_rows(upload):
+    if not upload or not upload.filename:
+        raise InputError("Выберите файл CSV или XLSX.")
+    try:
+        if upload.filename.lower().endswith(".xlsx"):
+            with ZipFile(upload.stream) as archive:
+                entries = archive.infolist()
+                if len(entries) > 100 or sum(item.file_size for item in entries) > 30_000_000:
+                    raise InputError("Книга слишком большая. Используйте один лист с показаниями.")
+            upload.stream.seek(0)
+            book = load_workbook(upload.stream, read_only=True, data_only=True, keep_links=False)
+            try:
+                yield from _records(book.active.values)
+            finally:
+                book.close()
+        elif upload.filename.lower().endswith(".csv"):
+            raw = upload.read()
+            try:
+                text = raw.decode("utf-8-sig")
+            except UnicodeDecodeError:
+                text = raw.decode("cp1251")
+            delimiter = ";" if text.splitlines() and ";" in text.splitlines()[0] else ","
+            yield from _records(csv.reader(io.StringIO(text), delimiter=delimiter))
+        else:
+            raise InputError("Поддерживаются .csv и .xlsx.")
+    except (InvalidFileException, OSError, KeyError, csv.Error, UnicodeError) as exc:
+        raise InputError("Не удалось прочитать файл. Проверьте шаблон импорта.") from exc
+
+
+def _records(source):
+    iterator = iter(source)
+    header = [str(x or "").strip().lower() for x in next(iterator, ())]
+    if len(header) != len(set(header)) or not set(COLUMNS[:4]).issubset(header):
+        raise InputError("Нужны уникальные колонки site_code, resource, month и value.")
+    for number, row in enumerate(iterator, 2):
+        if number > 5001:
+            raise InputError("За один импорт можно загрузить до 5000 строк.")
+        if all(v in (None, "") for v in row):
+            continue
+        yield number, dict(zip(header, row))
+
+
+def parse_reading(data, sites_by_code, resources_by_code):
+    site = sites_by_code.get(str(data.get("site_code") or "").strip())
+    resource = resources_by_code.get(str(data.get("resource") or "").strip())
+    if site is None or resource is None:
+        raise InputError("Код отделения или ресурса неизвестен либо недоступен для этой роли.")
+    value = as_number(data.get("value"), "показание", scale=1000)
+    previous = data.get("previous_final")
+    visitors = data.get("visitors")
+    return (
+        site["id"], resource["id"], as_month(data.get("month")), value,
+        as_number(previous, "последнее показание старого счётчика", scale=1000) if previous not in (None, "") else None,
+        as_number(visitors, "посетители") if visitors not in (None, "") else None,
+    )
+
+
+def save_readings(conn, entries):
+    seen, attendance, sequences = set(), {}, set()
+    for site_id, resource_id, month, value, previous_final, visitors in entries:
+        key = site_id, resource_id, month
+        if key in seen:
+            raise InputError("В файле есть два показания одного ресурса для отделения и месяца.")
+        seen.add(key)
+        sequences.add(key[:2])
+        conn.execute(
+            """INSERT INTO readings VALUES (?,?,?,?,?)
+                 ON CONFLICT(site_id,resource_id,month) DO UPDATE SET value=excluded.value,previous_final=excluded.previous_final""",
+            (site_id, resource_id, month, value, previous_final),
+        )
+        if visitors is not None:
+            key = site_id, month
+            if key in attendance and attendance[key] != visitors:
+                raise InputError("Для одного отделения и месяца указано разное число посетителей.")
+            attendance[key] = visitors
+    conn.executemany(
+        """INSERT INTO attendance VALUES (?,?,?)
+             ON CONFLICT(site_id,month) DO UPDATE SET visitors=excluded.visitors""",
+        [(sid, month, count) for (sid, month), count in attendance.items()],
+    )
+    for site_id, resource_id in sequences:
+        sequence = list(conn.execute(
+            "SELECT * FROM readings WHERE site_id=? AND resource_id=? ORDER BY month", (site_id, resource_id)
+        ))
+        for older, newer in zip(sequence, sequence[1:]):
+            if newer["previous_final"] is not None and older["month"] != shift_month(newer["month"], -1):
+                raise InputError(f"Для замены счётчика в {newer['month']} нужно показание за предыдущий месяц.")
+            if (newer["previous_final"] is not None and newer["previous_final"] < older["value"]
+                    or month_usage(newer, older) < 0):
+                raise InputError(f"Показание за {newer['month']} меньше предыдущего. При замене укажите последнее показание старого прибора.")
+        if sequence and sequence[0]["previous_final"] is not None:
+            raise InputError("Сначала запишите показание за месяц до замены счётчика.")

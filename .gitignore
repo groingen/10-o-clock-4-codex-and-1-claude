@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+*.pyc
+instance/
+outputs/
+.taste-skill/
+graphify-out/cache/
+graphify-out/.graphify_*

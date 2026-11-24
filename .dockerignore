@@ -1,0 +1,7 @@
+.git
+.venv
+instance
+outputs
+graphify-out
+.taste-skill
+__pycache__

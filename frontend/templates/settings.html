@@ -1,0 +1,48 @@
+{% extends 'base.html' %}
+{% from 'ui.html' import icon, title_block, field with context %}
+{% block body %}
+{{ title_block('Настройки', 'Справочники, тарифы и источники демонстрационных данных') }}
+{% if not can('settings') %}<p class="notice info">{{ icon('info') }} Справочники и тарифы редактирует администратор. Здесь доступны используемые значения.</p>{% endif %}
+<div class="overview-grid settings-grid">
+  <section class="panel">
+    <div class="panel-title"><div><h2>Справочники</h2><p>Типы объектов, работ, ресурсов и дополнительные поля</p></div></div>
+    {% for key, values in items.items() %}
+    <details class="catalog-line"{% if key == 'resource' %} open{% endif %}><summary>{{ kinds[key] }} <span>{{ values|length }}</span></summary>
+      <ul>{% for item in values %}<li><strong>{{ item.name }}</strong><small>{{ item.code }}{% if item.detail %} · {{ field_types.get(item.detail,item.detail) }}{% endif %}</small>
+        {% if can('settings') %}<details><summary>Переименовать</summary><form method="post" class="filters">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kind" value="{{ key }}"><input type="hidden" name="item_id" value="{{ item.id }}"><input type="hidden" name="code" value="{{ item.code }}"><input type="hidden" name="detail" value="{{ item.detail }}"><input type="hidden" name="field_type" value="{{ item.detail }}">
+          {{ field('Название','name',item.name) }}<button class="button mini secondary">Сохранить</button>
+        </form></details>{% endif %}
+      </li>{% else %}<li>Элементов пока нет.</li>{% endfor %}</ul>
+    </details>{% endfor %}
+  </section>
+  {% if can('settings') %}<form class="panel form-panel" method="post" data-catalog-form>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <h2>Добавить элемент</h2>
+    <label class="field"><span>Справочник</span><select name="kind" required data-catalog-kind>{% for key,label in kinds.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></label>
+    {{ field('Код латиницей','code',placeholder='example') }}
+    {{ field('Отображаемое название','name') }}
+    <label class="field" data-for-kind="resource"><span>Единица измерения</span><input name="detail" placeholder="м³"></label>
+    <label class="field" data-for-kind="field"><span>Тип поля</span><select name="field_type">{% for key,label in field_types.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></label>
+    <button class="button primary">Добавить в справочник</button>
+  </form>{% else %}
+  <section class="panel data-panel"><h2>Как устроены демоданные</h2><p>Карточки и показания отделений сгенерированы. Параметры сезонности и диапазоны откалиброваны по открытым данным.</p><p>{{ number(profile.postal_rows) }} строк справочника Почты · {{ number(profile.bdg_buildings) }} зданий BDG2 · {{ number(profile.dgs_orders) }} заявок DGS</p><a href="{{ url_for('openapi') }}">Открыть описание API</a></section>
+  {% endif %}
+</div>
+<section class="panel section-space">
+  <div class="panel-title"><div><h2>Тарифы ресурсов</h2><p>Расчёт использует последний тариф, действующий в месяце потребления</p></div></div>
+  {% if can('settings') %}<form method="post" class="filters">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="tariff">
+    <label class="field"><span>Регион</span><select name="region" required>{% for region in opts.regions %}<option>{{ region }}</option>{% endfor %}</select></label>
+    <label class="field"><span>Ресурс</span><select name="resource_id" required>{% for resource in opts.resource_list %}<option value="{{ resource.id }}">{{ resource.name }} · {{ resource.detail }}</option>{% endfor %}</select></label>
+    {{ field('Действует с','start_month',type='month') }}
+    {{ field('Цена за единицу, ₽','rate',type='number',attrs='min="0" step="0.0001"',placeholder='8,12') }}
+    <button class="button primary">Сохранить тариф</button>
+  </form>{% endif %}
+  <div class="table-wrap table-in-panel"><table><thead><tr><th>Регион</th><th>Ресурс</th><th>Действует с</th><th class="numeric">Тариф</th></tr></thead><tbody>
+    {% for item in tariffs %}<tr><td>{{ item.region }}</td><td>{{ item.resource }}</td><td>{{ month_label(item.start_month) }}</td><td class="numeric">{{ number(item.rate/10000,4) }} ₽ / {{ item.unit }}</td></tr>
+    {% else %}<tr><td colspan="4" class="empty">Тарифов пока нет.</td></tr>{% endfor %}
+  </tbody></table></div>
+</section>
+{% if can('settings') %}<section class="panel section-space data-panel"><h2>Источники демоданных</h2><p>Открытая выборка обработана локально. Приложение запускается с сохранёнными агрегатами.</p><a href="{{ url_for('openapi') }}">Открыть описание API</a></section>{% endif %}
+{% endblock %}

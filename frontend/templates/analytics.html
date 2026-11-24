@@ -1,0 +1,30 @@
+{% extends 'base.html' %}
+{% from 'ui.html' import icon, title_block, filters, metric, chart, alerts with context %}
+{% block body %}
+{% call title_block('Аналитика сети', 'Сравните отделения, проверьте отклонения и выгрузите отчёт') %}
+<div class="actions"><a class="button secondary" href="{{ url_for('export',fmt='csv',resource=opts.resource.code,month=opts.month,compare=opts.mode,region=opts.region,type=opts.type_id) }}">{{ icon('download') }} CSV</a><a class="button secondary" href="{{ url_for('export',fmt='xlsx',resource=opts.resource.code,month=opts.month,compare=opts.mode,region=opts.region,type=opts.type_id) }}">{{ icon('download') }} Excel</a></div>
+{% endcall %}
+{{ filters(opts, site_type=true) }}
+<div class="stat-grid">
+{{ metric('Потребление', (number(report.total_usage/1000,1) ~ ' ' ~ opts.resource.detail) if report.total_usage is not none else '—', month_label(opts.month), 'bolt') }}
+{{ metric('Стоимость', (number(report.total_cost/100,2) ~ ' ₽') if report.total_cost is not none else '—', 'Начисления · ' ~ report.priced ~ ' объектов', 'ruby', 'mint') }}
+{{ metric('Изменение', (('+' if report.change > 0 else '') ~ number(report.change,1) ~ '%') if report.change is not none else '—', 'Сопоставимых объектов: ' ~ report.comparable_count, 'chart') }}
+{{ metric('По двум показаниям', report.covered ~ ' из ' ~ report.sites_count, 'Объекты с полными данными месяца', 'clipboard') }}
+</div>
+<div class="overview-grid">
+  {{ chart(report,opts.resource) }}
+  <section class="panel alerts-panel" id="anomalies"><div class="panel-title"><div><h2>Отклонения</h2><p>Рост от 20% по всем ресурсам</p></div><span class="count">{{ report.alerts|length }}</span></div>{{ alerts(report.alerts, 5) }}
+  {% if report.alerts|length > 5 %}<details><summary>Ещё {{ report.alerts|length - 5 }} отклонений</summary>{{ alerts(report.alerts[5:]) }}</details>{% endif %}</section>
+</div>
+<section class="panel section-space">
+  <div class="panel-title"><div><h2>Сравнение отделений</h2><p>{{ month_label(opts.month) }} и {{ month_label(report.previous_month) }} · {{ opts.resource.detail }}</p></div></div>
+  <div class="table-wrap table-in-panel"><table><thead><tr><th>Отделение</th><th class="numeric">Расход</th><th class="numeric">Ранее</th><th class="numeric">Изменение</th><th class="numeric">На м²</th><th class="numeric">На посетителя</th><th class="numeric">Стоимость ₽</th></tr></thead>
+  <tbody>{% for row in report.rows %}<tr>
+    <td><a class="item-title" href="{{ url_for('site_detail',site_id=row.site.id,resource=opts.resource.code,month=opts.month,compare=opts.mode) }}">{{ row.site.name }}</a><small>{{ row.site.code }} · {{ row.site.region }}</small></td>
+    <td class="numeric">{{ number(row.now.usage/1000,3) if row.now.usage is not none else '—' }}</td><td class="numeric">{{ number(row.previous.usage/1000,3) if row.previous.usage is not none else '—' }}</td>
+    <td class="numeric"><span class="{{ 'up' if row.change is not none and row.change >= 20 else '' }}">{{ (('+' if row.change > 0 else '') ~ number(row.change,1) ~ '%') if row.change is not none else '—' }}</span></td>
+    <td class="numeric">{{ number(row.per_area,3) }}</td><td class="numeric">{{ number(row.per_visitor,3) }}</td><td class="numeric">{{ number(row.now.cents/100,2) if row.now.cents is not none else '—' }}</td>
+  </tr>{% else %}<tr><td colspan="7" class="empty">В выбранном регионе нет доступных отделений.</td></tr>{% endfor %}</tbody></table></div>
+  <p class="table-note">Прочерк означает пропуск показаний, отсутствие тарифа или недостаточную базу для расчёта.</p>
+</section>
+{% endblock %}

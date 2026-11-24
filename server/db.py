@@ -1,0 +1,165 @@
+import json
+import random
+import sqlite3
+from contextlib import closing, contextmanager
+from datetime import date, timedelta
+from pathlib import Path
+
+from flask import current_app, g
+
+ROOT = Path(__file__).resolve().parents[1]
+DEMO_MONTH = "2026-10"
+DEMO_REGIONS = ("Москва", "Республика Татарстан", "Свердловская область")
+BASE_RESOURCES = (
+    ("electricity", "Электроэнергия", "кВт·ч"),
+    ("heat", "Тепло", "Гкал"),
+    ("water", "Вода", "м³"),
+    ("gas", "Газ", "м³"),
+)
+SITE_LABELS = ("Городское отделение", "Районное отделение", "Малое отделение")
+WORK_LABELS = ("Техническое обслуживание", "Уборка", "Поверка", "Ремонт")
+
+
+def months_between(start, end):
+    year, month = map(int, start.split("-"))
+    while (key := f"{year:04d}-{month:02d}") <= end:
+        yield key
+        month += 1
+        if month == 13:
+            year, month = year + 1, 1
+
+
+def shift_month(key, offset):
+    year, month = map(int, key.split("-"))
+    year, month = divmod(year * 12 + month - 1 + offset, 12)
+    return f"{year:04d}-{month + 1:02d}"
+
+
+def connect(path):
+    conn = sqlite3.connect(path, timeout=15)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys=ON")
+    return conn
+
+
+def get_db():
+    if "db" not in g:
+        g.db = connect(current_app.config["DATABASE"])
+    return g.db
+
+
+def close_db(exception=None):
+    if conn := g.pop("db", None):
+        conn.close()
+
+
+@contextmanager
+def mutation(conn):
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        yield
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
+
+
+def init_db(path, with_demo=True):
+    with closing(connect(path)) as conn:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.executescript((ROOT / "server/schema.sql").read_text(encoding="utf-8"))
+        with mutation(conn):
+            if conn.execute("SELECT COUNT(*) FROM catalog").fetchone()[0]:
+                return
+            items = [
+                *(("resource", *resource) for resource in BASE_RESOURCES),
+                *(("site_type", f"site-{i}", label, "") for i, label in enumerate(SITE_LABELS, 1)),
+                *(("asset_type", f"asset-{i}", label, "") for i, label in enumerate(("Счётчик", "Вентиляция", "Отопление"), 1)),
+                *(("work_type", f"work-{i}", label, "") for i, label in enumerate(WORK_LABELS, 1)),
+                ("field", "year", "Год постройки", "number"),
+                ("field", "accessible", "Доступная среда", "boolean"),
+            ]
+            conn.executemany("INSERT INTO catalog(kind, code, name, detail) VALUES (?, ?, ?, ?)", items)
+            if with_demo:
+                seed_demo(conn)
+
+
+def seed_demo(conn):
+    profile = json.loads((ROOT / "data/calibration.json").read_text(encoding="utf-8"))
+    rng = random.Random(24)
+    electricity = profile["comstock_electricity_shape"]
+    heat = profile["comstock_heating_shape"]
+    office_area = profile["bdg_office_area_median_m2"]
+    intensity = profile["nyc_office_median_kwh_m2_year"]
+    data_months = list(months_between(shift_month(DEMO_MONTH, -24), DEMO_MONTH))
+    type_ids = [row[0] for row in conn.execute("SELECT id FROM catalog WHERE kind='site_type' ORDER BY id")]
+    asset_types = [row[0] for row in conn.execute("SELECT id FROM catalog WHERE kind='asset_type' ORDER BY id")]
+    work_types = [row[0] for row in conn.execute("SELECT id FROM catalog WHERE kind='work_type' ORDER BY id")]
+    cities = ("Москва", "Казань", "Екатеринбург")
+    street_names = ("Энергетический проезд", "Сортировочный переулок", "Северный тракт")
+    first_ids = []
+    completion_ratio = sum(
+        count for status, count in profile["dgs_status_counts"].items()
+        if status.casefold() in {"closed", "complete", "completed"}
+    ) / max(1, profile["dgs_orders"])
+    for r, (region, city) in enumerate(zip(DEMO_REGIONS, cities)):
+        for resource_id, base_rate in enumerate((76000, 25400000, 462000, 78900), 1):
+            rate = int(base_rate * (1 + r * 0.04))
+            conn.executemany(
+                "INSERT INTO tariffs VALUES (?, ?, ?, ?)",
+                [(region, resource_id, "2024-01", rate), (region, resource_id, "2026-07", int(rate * 1.06))],
+            )
+        for n in range(16):
+            size = (n + r) % len(type_ids)
+            area = round(max(45, min(780, office_area * (0.21, 0.13, 0.055)[size] * rng.uniform(0.63, 1.32))))
+            serial = r * 16 + n + 1
+            name = "Отделение «Северное»" if serial == 1 else f"Отделение № {serial:03d}"
+            site_id = conn.execute(
+                """INSERT INTO sites(code,name,region,city,address,area,floors,hours,responsible,type_id,attributes)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                (f"ЭК-{serial:03d}", name, region, city, f"{street_names[r]}, {n + 1} · демо",
+                 area, 2 if size == 0 else 1, "Пн–сб 09:00–19:00" if size != 2 else "Пн–пт 09:00–17:00",
+                 ("Анна Орлова", "Тимур Сафиуллин", "Ольга Соколова")[r],
+                 type_ids[size], json.dumps({"year": rng.randrange(1984, 2019), "accessible": size != 2})),
+            ).lastrowid
+            if n == 0:
+                first_ids.append(site_id)
+            for asset_type, label in zip(asset_types, ("Счётчик электроэнергии", "Приточная установка", "Тепловой узел")):
+                conn.execute("INSERT INTO assets(site_id,type_id,name,serial) VALUES (?,?,?,?)",
+                             (site_id, asset_type, label, f"ДЕМО-{serial:03d}-{asset_type}"))
+            totals = [int(rng.uniform(300, 4200) * 1000) for _ in BASE_RESOURCES]
+            for i, key in enumerate(data_months):
+                mi = int(key[-2:]) - 1
+                growth = 0.97 if key.startswith("2026") else 1
+                traffic = round(area * (6.2 + r * 0.25) * rng.uniform(0.88, 1.13))
+                conn.execute("INSERT INTO attendance VALUES (?,?,?)", (site_id, key, traffic))
+                typical_electricity = area * intensity * 0.38 / 12
+                usage = [
+                    typical_electricity * electricity[mi] * growth,
+                    area * 0.0088 * max(0.009, heat[mi]) * growth,
+                    traffic * 0.0062 * growth,
+                    area * 0.075 * (0.36 + 0.64 * heat[mi]) * growth,
+                ]
+                if key == DEMO_MONTH:
+                    if serial in (1, 7, 18, 37):
+                        usage[0] *= 1.36
+                    if serial in (3, 26):
+                        usage[2] *= 1.69
+                    if serial in (20, 34):
+                        usage[1] *= 1.49
+                for index, amount in enumerate(usage):
+                    totals[index] += round(amount * rng.uniform(0.94, 1.06) * 1000)
+                    if serial in (16, 29) and i == len(data_months) - 2 and index == 0:
+                        continue
+                    conn.execute("INSERT INTO readings VALUES (?,?,?,?,NULL)", (site_id, index + 1, key, totals[index]))
+            if n % 2 == 0:
+                state = ("done" if rng.random() < max(0.25, min(0.55, completion_ratio)) else "planned") if n >= 6 else ("progress" if n == 4 else "planned")
+                due = date.today() + timedelta(days=(n - 2 if n < 6 else n - 11))
+                title = ("Проверка вентиляции", "Уборка входной зоны", "Поверка электросчётчика", "Осмотр теплового узла")[(n // 2) % 4]
+                conn.execute(
+                    """INSERT INTO works(site_id,type_id,title,contractor,due,state,description,finished)
+                       VALUES (?,?,?,?,?,?,?,?)""",
+                    (site_id, work_types[(n // 2) % 4], title, "Эксплуатационная группа",
+                     due.isoformat(), state, "Проверить оборудование и зафиксировать результат.",
+                     due.isoformat() if state == "done" else None),
+                )

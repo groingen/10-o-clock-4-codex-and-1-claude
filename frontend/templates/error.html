@@ -1,0 +1,4 @@
+{% extends 'base.html' %}
+{% block body %}
+<section class="panel error-page"><h1>{{ title }}</h1>{% if detail %}<p>{{ detail }}</p>{% endif %}<a class="button primary" href="{{ url_for('home') }}">Вернуться к обзору</a></section>
+{% endblock %}

@@ -1,0 +1,68 @@
+{
+  "postal_rows": 61213,
+  "postal_region_counts": [
+    [
+      "МОСКВА",
+      5486
+    ],
+    [
+      "МОСКОВСКАЯ ОБЛАСТЬ",
+      2710
+    ],
+    [
+      "БАШКОРТОСТАН РЕСПУБЛИКА",
+      1757
+    ],
+    [
+      "ТАТАРСТАН РЕСПУБЛИКА",
+      1649
+    ],
+    [
+      "КРАСНОДАРСКИЙ КРАЙ",
+      1642
+    ]
+  ],
+  "bdg_buildings": 1636,
+  "bdg_sample_counts": {
+    "electricity": 168,
+    "gas": 326,
+    "hotwater": 162,
+    "water": 492
+  },
+  "bdg_office_area_median_m2": 4802.0,
+  "nyc_office_sample": 65,
+  "nyc_office_median_kwh_m2_year": 218.9,
+  "comstock_electricity_shape": [
+    1.002,
+    0.91,
+    0.922,
+    0.875,
+    0.982,
+    1.108,
+    1.185,
+    1.147,
+    1.034,
+    0.933,
+    0.922,
+    0.981
+  ],
+  "comstock_heating_shape": [
+    2.412,
+    2.608,
+    1.234,
+    0.873,
+    0.152,
+    0.012,
+    0.009,
+    0.011,
+    0.038,
+    0.605,
+    1.52,
+    2.525
+  ],
+  "dgs_orders": 27689,
+  "dgs_status_counts": {
+    "Open": 5314,
+    "Completed": 22373
+  }
+}

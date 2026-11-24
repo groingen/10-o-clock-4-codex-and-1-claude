@@ -1,0 +1,37 @@
+{% extends 'base.html' %}
+{% from 'ui.html' import icon, metric, filters, chart, alerts with context %}
+{% block body %}
+<section class="hero" data-enter>
+  <div class="hero-copy">
+    <p class="overline"><span></span> УЧЁТ РЕСУРСОВ И ЭКСПЛУАТАЦИЯ</p>
+    <h1>Энергоэффективность <br>отделений</h1>
+    <p class="hero-lead">Показания, расходы и работы по всей сети. Узнайте, где выросло потребление и что проверить.</p>
+    <div class="actions"><a class="button primary" href="{{ url_for('readings') }}">{{ icon('plus') }} Внести показания</a><a class="button secondary" href="{{ url_for('sites') }}">Открыть реестр {{ icon('arrow') }}</a></div>
+  </div>
+  <div class="hero-art"><img src="{{ url_for('static',filename='assets/branch.webp') }}" alt="Модель отделения со счётчиком ресурсов" width="1050" height="700"></div>
+</section>
+<section class="overview" aria-labelledby="overview">
+  <header class="section-heading"><div><h2 id="overview">Сводка по сети</h2><p>{{ month_label(report.month) }} · {{ opts.resource.name }}</p></div><a href="{{ url_for('analytics',resource=opts.resource.code,month=opts.month,region=opts.region) }}" class="text-link">Вся аналитика {{ icon('arrow') }}</a></header>
+  {{ filters(opts, true, false) }}
+  <div class="stat-grid">
+    {{ metric('Отделения', number(report.sites_count), 'В выбранном периметре', 'building') }}
+    {{ metric('Потребление', (number(report.total_usage/1000) ~ ' ' ~ opts.resource.detail) if report.total_usage is not none else '—', (('+' if report.change > 0 else '') ~ number(report.change, 1) ~ '% к прошлому периоду') if report.change is not none else 'Нет базы сравнения', 'bolt') }}
+    {{ metric('Начислено', (number(report.total_cost/100) ~ ' ₽') if report.total_cost is not none else '—', 'Рассчитано для ' ~ report.priced ~ ' объектов', 'ruby', 'mint') }}
+    {{ metric('Перерасход', number(report.alerts|length), 'Сигналы по всем ресурсам', 'alert', 'peach') }}
+  </div>
+  <div class="overview-grid">
+    {{ chart(report, opts.resource) }}
+    <section class="panel alerts-panel">
+      <div class="panel-title"><div><h2>Требуют внимания</h2><p>Рост от 20% к сопоставимому расходу</p></div><span class="count">{{ report.alerts|length }}</span></div>
+      {{ alerts(report.alerts, 3) }}
+      <a href="{{ url_for('analytics',month=opts.month,region=opts.region,resource=opts.resource.code) }}#anomalies" class="text-link">Все отклонения {{ icon('arrow') }}</a>
+    </section>
+  </div>
+  <section class="upcoming">
+    <header class="section-heading"><div><h2>Ближайшие работы</h2><p>Открытые задачи по объектам</p></div><a href="{{ url_for('works') }}" class="text-link">Календарь {{ icon('arrow') }}</a></header>
+    <div class="upcoming-list">{% for work in upcoming %}
+      <a href="{{ url_for('works',month=work.due[:7]) }}#work-{{ work.id }}"><span class="metric-icon blue">{{ icon('calendar') }}</span><strong>{{ work.title }}</strong><small>{{ work.site_code }} · {{ work.due[8:10] }}.{{ work.due[5:7] }}</small></a>
+    {% else %}<p class="empty">Открытых работ нет.</p>{% endfor %}</div>
+  </section>
+</section>
+{% endblock %}
