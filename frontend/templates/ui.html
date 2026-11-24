@@ -101,7 +101,7 @@
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <select aria-label="Статус работы {{ work.title }}" name="state">{% for key,label in states.items() %}<option value="{{ key }}"{% if key == work.state %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
       <button type="submit" class="button mini secondary">Сохранить</button>
-    </form></td>{% endif %}
+    </form><a href="{{ url_for('work_new', work_id=work.id) }}" aria-label="Изменить задачу: {{ work.title }}">Изменить задачу</a></td>{% endif %}
   </tr>
   {% else %}<tr><td colspan="6" class="empty">На этот период работ пока нет.</td></tr>{% endfor %}</tbody>
 </table></div>

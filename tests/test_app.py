@@ -8,7 +8,7 @@ from pathlib import Path
 from openpyxl import Workbook, load_workbook
 
 from server.app import create_app
-from server.db import connect
+from server.db import connect, init_db
 from server.metrics import cents, month_usage
 
 
@@ -20,15 +20,97 @@ class EnergyAppTest(unittest.TestCase):
         self.app = create_app({"TESTING": True, "SECRET_KEY": "test-key", "DATABASE": str(self.db),
                                "UPLOAD_DIR": str(self.db.parent / "photos")})
         self.client = self.app.test_client()
-        self.client.get("/")
-        with self.client.session_transaction() as session:
-            self.csrf = session["_csrf"]
+        self.post("/role", role="operations")
 
     def post(self, path, **fields):
-        return self.client.post(path, data={"csrf": self.csrf, **fields})
+        with self.client.session_transaction() as session:
+            csrf = session.get("_csrf")
+        if csrf is None:
+            self.client.get("/role")
+            with self.client.session_transaction() as session:
+                csrf = session["_csrf"]
+        return self.client.post(path, data={"csrf": csrf, **fields})
 
     def analytics(self, suffix=""):
         return self.client.get("/api/v1/analytics?month=2026-10" + suffix).json
+
+    def test_role_picker_and_permissions(self):
+        self.client = self.app.test_client()
+        self.assertEqual(self.client.get("/").location, "/role")
+        self.assertEqual(self.client.get("/sites/1").location, "/role")
+        self.assertEqual(self.client.get("/api/v1/sites").status_code, 401)
+        self.assertEqual(self.client.get("/api/openapi.json").status_code, 200)
+        page = self.client.get("/role").get_data(as_text=True)
+        self.assertEqual(self.client.post("/role", data={"role": "admin"}).status_code, 400)
+        self.assertEqual(self.post("/role", role="unknown").status_code, 400)
+        for role, count, reading, works, sites, employees, settings in (
+            ("staff", 1, True, False, False, 403, False),
+            ("leader", 48, False, False, False, 200, False),
+            ("operations", 48, True, True, False, 403, False),
+            ("regional", 16, True, True, True, 200, False),
+            ("admin", 48, True, True, True, 200, True),
+        ):
+            with self.subTest(role=role):
+                self.assertIn(f'name="role" value="{role}"', page)
+                self.assertEqual(self.post("/role", role=role).location, "/")
+                self.assertEqual(len(self.client.get("/api/v1/sites").json["items"]), count)
+                self.assertEqual("Сохранить показания" in self.client.get("/readings").get_data(as_text=True), reading)
+                if not reading:
+                    self.assertEqual(self.post("/readings", value="1").status_code, 403)
+                self.assertEqual(self.client.get("/works/new").status_code, 200 if works else 403)
+                self.assertEqual(self.client.get("/sites/new").status_code, 200 if sites else 403)
+                self.assertEqual(self.client.get("/employees").status_code, employees)
+                self.assertEqual(self.client.get("/employees/new").status_code, 200 if sites else 403)
+                if not settings:
+                    self.assertEqual(self.post("/settings", action="tariff").status_code, 403)
+
+    def test_employee_edit_and_scope(self):
+        self.post("/role", role="regional")
+        fields = {"name": "Ирина Проверкина", "position": "Оператор", "site_id": "17", "active": "1"}
+        self.assertEqual(self.post("/employees/new", **(fields | {"site_id": "1"})).status_code, 404)
+        self.assertEqual(self.post("/employees/new", **fields).status_code, 303)
+        with closing(connect(self.db)) as db:
+            employee_id = db.execute("SELECT id FROM employees WHERE name=?", (fields["name"],)).fetchone()["id"]
+        editor = f"/employees/{employee_id}/edit"
+        self.assertIn(fields["name"], self.client.get(editor).get_data(as_text=True))
+        self.assertEqual(self.post(editor, **(fields | {"site_id": "1"})).status_code, 404)
+        fields |= {"site_id": "18", "position": "Старший оператор", "active": "0"}
+        self.assertEqual(self.post(editor, **fields).status_code, 303)
+        self.assertNotIn(fields["name"], self.client.get("/employees?site=18").get_data(as_text=True))
+        inactive = self.client.get("/employees?site=18&status=inactive").get_data(as_text=True)
+        self.assertIn(fields["name"], inactive)
+        self.assertIn(fields["position"], inactive)
+        self.assertEqual(self.client.get("/employees?site=1").status_code, 404)
+        for role in ("staff", "leader", "operations"):
+            self.post("/role", role=role)
+            self.assertEqual(self.post(editor, **fields).status_code, 403)
+        self.post("/role", role="admin")
+        self.assertEqual(self.post(editor, **(fields | {"site_id": "1", "active": "1"})).status_code, 303)
+        self.assertIn(fields["name"], self.client.get("/employees?site=1").get_data(as_text=True))
+
+    def test_employee_table_migrates_existing_database(self):
+        with closing(connect(self.db)) as db:
+            baseline = db.execute("SELECT COUNT(*) AS total FROM readings").fetchone()["total"]
+            db.execute("DROP TABLE employees")
+        init_db(self.db)
+        init_db(self.db)
+        with closing(connect(self.db)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM readings").fetchone()[0], baseline)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM employees").fetchone()[0], 5)
+
+    def test_edit_readings_from_existing_record(self):
+        self.post("/role", role="staff")
+        args = "&month=2026-10&resource=electricity"
+        edit_own = "/readings?edit=1&site=ЭК-001" + args
+        edit_other = "/readings?edit=1&site=ЭК-002" + args
+        self.assertEqual(self.client.get(edit_other).status_code, 404)
+        self.assertEqual(self.client.get(edit_own.replace("electricity", "unknown")).status_code, 404)
+        self.assertIn("Изменить показания", self.client.get(edit_own).get_data(as_text=True))
+        old = self.analytics()["rows"][0]["now"]["value"]
+        self.assertEqual(self.post(edit_own, value=str(old / 1000 + 1.25), visitors="42", site_code="ЭК-002").status_code, 303)
+        row = self.analytics()["rows"][0]
+        self.assertEqual(row["now"]["value"], old + 1250)
+        self.assertAlmostEqual(row["per_visitor"], row["now"]["usage"] / 1000 / 42)
 
     def test_pages_and_baseline(self):
         for route in ("/", "/sites", "/sites/1", "/readings", "/analytics", "/works", "/settings"):
@@ -107,6 +189,12 @@ class EnergyAppTest(unittest.TestCase):
         job = next(r for r in self.client.get("/api/v1/works").json["items"] if r["title"] == "Проверка режима")
         self.assertEqual(self.post(f"/works/{job['id']}/state", state="done").status_code, 303)
         self.assertIn("Проверка режима", self.client.get(result.location).get_data(as_text=True))
+        edit_path = f"/works/{job['id']}/edit"
+        updated = {"site_id": "1", "type_id": "11", "title": "Исправленная работа", "due": "2026-11-28"}
+        self.assertEqual(self.post(edit_path, **updated).status_code, 303)
+        stored = next(r for r in self.client.get("/api/v1/works").json["items"] if r["id"] == job["id"])
+        self.assertEqual((stored["state"], stored["title"]), ("done", updated["title"]))
         self.assertEqual(self.post("/role", role="regional").status_code, 303)
         self.assertEqual(len(self.client.get("/api/v1/sites").json["items"]), 16)
         self.assertEqual(self.post(f"/works/{job['id']}/state", state="planned").status_code, 404)
+        self.assertEqual(self.post(edit_path, **(updated | {"site_id": "17"})).status_code, 404)

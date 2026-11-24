@@ -6,7 +6,11 @@
     <p class="overline"><span></span> УЧЁТ РЕСУРСОВ И ЭКСПЛУАТАЦИЯ</p>
     <h1>Энергоэффективность <br>отделений</h1>
     <p class="hero-lead">Показания, расходы и работы по всей сети. Узнайте, где выросло потребление и что проверить.</p>
-    <div class="actions"><a class="button primary" href="{{ url_for('readings') }}">{{ icon('plus') }} Внести показания</a><a class="button secondary" href="{{ url_for('sites') }}">Открыть реестр {{ icon('arrow') }}</a></div>
+    <div class="actions">
+      {% if can('reading') %}<a class="button primary" href="{{ url_for('readings') }}">{{ icon('plus') }} Внести показания</a>
+      {% else %}<a class="button primary" href="{{ url_for('analytics') }}">{{ icon('chart') }} Открыть аналитику</a>{% endif %}
+      <a class="button secondary" href="{{ url_for('sites') }}">Открыть реестр {{ icon('arrow') }}</a>
+    </div>
   </div>
   <div class="hero-art"><img src="{{ url_for('static',filename='assets/branch.webp') }}" alt="Модель отделения со счётчиком ресурсов" width="1050" height="700"></div>
 </section>

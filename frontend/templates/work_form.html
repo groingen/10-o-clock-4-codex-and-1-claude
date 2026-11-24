@@ -2,7 +2,7 @@
 {% from 'ui.html' import field, title_block with context %}
 {% block body %}
 <a class="back" href="{{ url_for('works') }}">‹ К календарю</a>
-{{ title_block('Запланировать работу', 'Задайте объект, вид работы, срок и подрядчика') }}
+{{ title_block(title, 'Задайте объект, вид работы, срок и подрядчика') }}
 <form method="post" class="panel form-panel">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <div class="form-grid">

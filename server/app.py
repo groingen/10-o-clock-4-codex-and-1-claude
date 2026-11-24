@@ -14,20 +14,22 @@ from zipfile import BadZipFile
 from flask import Flask, abort, flash, g, jsonify, redirect, render_template, request, send_file, send_from_directory, session, url_for
 from openpyxl import Workbook
 
-from .db import DEMO_MONTH, DEMO_REGIONS, ROOT, close_db, get_db, init_db, mutation
+from .db import DEMO_MONTH, DEMO_REGIONS, DEMO_STAFF_SITE_ID, ROOT, close_db, get_db, init_db, mutation
 from .imports import COLUMNS, InputError, as_date, as_month, as_number, imported_rows, optional, parse_reading, required, save_readings
 from .metrics import summary
 
 ROLES = {
-    "staff": ("Сотрудник отделения", "Отделение «Северное»"),
-    "leader": ("Руководитель", "Вся сеть · просмотр"),
-    "operations": ("Служба эксплуатации", "Вся сеть · показания и работы"),
-    "regional": ("Региональный менеджер", "Республика Татарстан"),
-    "admin": ("Администратор", "Вся сеть · полный доступ"),
+    "staff": ("Сотрудник отделения", "Своё отделение", "Вносит и исправляет показания и посещаемость.", "building"),
+    "leader": ("Руководитель", "Вся сеть · просмотр", "Смотрит аналитику, реестр и штат, выгружает отчёты.", "chart"),
+    "operations": ("Служба эксплуатации", "Вся сеть · эксплуатация", "Редактирует показания, оборудование и работы.", "gauge"),
+    "regional": ("Региональный менеджер", "Республика Татарстан", "Ведёт отделения и сотрудников региона, правит показания и работы.", "grid"),
+    "admin": ("Администратор", "Вся сеть · управление данными", "Редактирует данные всей сети, тарифы и справочники.", "settings"),
 }
 PERMISSIONS = {
     "reading": {"staff", "operations", "regional", "admin"},
     "sites": {"regional", "admin"},
+    "employee_view": {"leader", "regional", "admin"},
+    "employees": {"regional", "admin"},
     "work": {"operations", "regional", "admin"},
     "settings": {"admin"},
 }
@@ -77,7 +79,7 @@ def entity(kind, value):
 def site_scope():
     sql = "SELECT s.*, c.name AS type_name FROM sites AS s JOIN catalog AS c ON s.type_id=c.id"
     if g.role == "staff":
-        return list(get_db().execute(sql + " WHERE s.code=? ORDER BY s.code", ("ЭК-001",)))
+        return list(get_db().execute(sql + " WHERE s.id=?", (DEMO_STAFF_SITE_ID,)))
     if g.role == "regional":
         return list(get_db().execute(sql + " WHERE s.region=? ORDER BY s.code", (DEMO_REGIONS[1],)))
     return list(get_db().execute(sql + " ORDER BY s.code"))
@@ -93,7 +95,12 @@ def visible_site(value):
 def query_options(sites):
     resource_list = catalog("resource")
     resource = next((r for r in resource_list if r["code"] == request.args.get("resource")), resource_list[0])
-    recent = get_db().execute("SELECT MAX(month) FROM readings").fetchone()[0] or DEMO_MONTH
+    visible = {site["id"] for site in sites}
+    recent = max(
+        (row["month"] for row in get_db().execute("SELECT site_id, MAX(month) AS month FROM readings GROUP BY site_id")
+         if row["site_id"] in visible),
+        default=DEMO_MONTH,
+    )
     try:
         month = as_month(request.args.get("month") or recent)
     except InputError:
@@ -121,6 +128,14 @@ def moments(sites):
                ORDER BY w.due, w.id"""
         ) if row["site_id"] in visible
     ]
+
+
+def visible_work(work_id):
+    work = get_db().execute("SELECT * FROM works WHERE id=?", (work_id,)).fetchone()
+    if work is None:
+        abort(404)
+    visible_site(work["site_id"])
+    return work
 
 
 def table_data(report, resource):
@@ -211,9 +226,12 @@ def create_app(config=None):
     def context():
         if request.endpoint == "static":
             return
-        g.role = session.get("role", "operations")
-        if g.role not in ROLES:
-            g.role = "operations"
+        role = session.get("role")
+        g.role = role if role in ROLES else None
+        if not g.role and request.endpoint not in (None, "role_selection", "change_role", "openapi"):
+            if request.path.startswith("/api/"):
+                return jsonify(error="Сначала выберите роль", role_selection=url_for("role_selection")), 401
+            return redirect(url_for("role_selection"), code=303 if request.method == "POST" else 302)
         if "_csrf" not in session:
             session["_csrf"] = secrets.token_urlsafe(24)
         if request.method == "POST":
@@ -233,7 +251,7 @@ def create_app(config=None):
     @app.context_processor
     def defaults():
         today = date.today()
-        return dict(roles=ROLES, role=g.get("role", "operations"), can=can, csrf=session.get("_csrf"),
+        return dict(roles=ROLES, role=g.get("role"), can=can, csrf=session.get("_csrf"),
                     now=today.isoformat(), reminder=(today + timedelta(days=7)).isoformat(),
                     states=STATES, number=number, month_label=month_label,
                     kinds=KINDS, field_types=FIELD_TYPES)
@@ -249,11 +267,16 @@ def create_app(config=None):
         return render_template("error.html", title=titles.get(error.code, error.name),
                                detail=error.description if error.code == 400 else None), error.code
 
+    @app.get("/role")
+    def role_selection():
+        return render_template("role.html", title="Выберите роль", show_role_picker=True)
+
     @app.post("/role")
     def change_role():
         new = request.form.get("role")
         if new not in ROLES:
             abort(400)
+        session.clear()
         session["role"] = new
         flash(f"Вы вошли как «{ROLES[new][0]}».", "success")
         return redirect(url_for("home"), code=303)
@@ -272,6 +295,66 @@ def create_app(config=None):
         rows = [s for s in opts["filtered"] if search.casefold() in " ".join(
             s[k] for k in ("code", "name", "city", "address", "region")).casefold()]
         return render_template("sites.html", title="Отделения", opts=opts, rows=rows, search=search)
+
+    @app.get("/employees")
+    def employees():
+        require_permission("employee_view")
+        sites = site_scope()
+        site_id = request.args.get("site", "")
+        search = request.args.get("q", "").strip()
+        active = request.args.get("status", "active")
+        permitted = {site["id"]: site for site in sites}
+        if site_id:
+            site = visible_site(site_id)
+            permitted = {site["id"]: site}
+        rows = [
+            (row, permitted[row["site_id"]])
+            for row in get_db().execute("SELECT * FROM employees ORDER BY active DESC, name COLLATE NOCASE, id")
+            if row["site_id"] in permitted
+            and (active == "all" or bool(row["active"]) == (active != "inactive"))
+            and search.casefold() in (row["name"] + " " + row["position"]).casefold()
+        ]
+        return render_template("employees.html", title="Сотрудники", rows=rows, sites=sites,
+                               selected_site=site_id, search=search, status=active)
+
+    @app.route("/employees/new", methods=["GET", "POST"])
+    @app.route("/employees/<int:employee_id>/edit", methods=["GET", "POST"])
+    def edit_employee(employee_id=None):
+        require_permission("employees")
+        db = get_db()
+
+        def employee_in_scope():
+            employee = db.execute("SELECT * FROM employees WHERE id=?", (employee_id,)).fetchone()
+            if employee is None:
+                abort(404)
+            visible_site(employee["site_id"])
+            return employee
+
+        employee = employee_in_scope() if employee_id is not None else None
+        form = dict(employee) if employee else {"site_id": request.args.get("site", ""), "active": 1}
+        if request.method == "POST":
+            form = request.form.to_dict()
+            try:
+                name = required(form.get("name"), "ФИО")
+                position = required(form.get("position"), "должность")
+                active = form.get("active")
+                if active not in ("0", "1"):
+                    raise InputError("Выберите статус сотрудника.")
+                with mutation(db):
+                    site = visible_site(form.get("site_id"))
+                    if employee_id is not None:
+                        employee_in_scope()
+                        db.execute("UPDATE employees SET site_id=?, name=?, position=?, active=? WHERE id=?",
+                                   (site["id"], name, position, int(active), employee_id))
+                    else:
+                        db.execute("INSERT INTO employees(site_id,name,position,active) VALUES (?,?,?,?)",
+                                   (site["id"], name, position, int(active)))
+                flash("Карточка сотрудника сохранена.", "success")
+                return redirect(url_for("employees", site=site["id"], status="all"), code=303)
+            except InputError as exc:
+                flash(str(exc), "error")
+        return render_template("edit_employee.html", title="Редактировать сотрудника" if employee else "Новый сотрудник",
+                               form=form, sites=site_scope())
 
     @app.get("/sites/<int:site_id>")
     def site_detail(site_id):
@@ -328,26 +411,28 @@ def create_app(config=None):
                 if g.role == "regional" and region != DEMO_REGIONS[1]:
                     abort(403)
                 site_type = entity("site_type", form.get("type_id"))
-                photo_path = save_photo(request.files.get("photo"), Path(app.config["UPLOAD_DIR"]))
                 values = (
                     required(form.get("code"), "код", 32), required(form.get("name"), "название"),
                     region, required(form.get("city"), "город"), required(form.get("address"), "адрес", 240),
                     as_number(form.get("area"), "площадь", scale=100, min_value=.01, max_value=1_000_000) / 100,
                     as_number(form.get("floors"), "этажность", min_value=1, max_value=200),
                     required(form.get("hours"), "режим работы"), required(form.get("responsible"), "ответственный"),
-                    site_type["id"], photo_path.name if photo_path else (existing["photo"] if existing else ""),
-                    json.dumps(attrs, ensure_ascii=False),
+                    site_type["id"],
                 )
                 db = get_db()
                 with mutation(db):
+                    existing = visible_site(site_id) if site_id else None
+                    old_photo = existing["photo"] if existing else ""
+                    photo_path = save_photo(request.files.get("photo"), Path(app.config["UPLOAD_DIR"]))
+                    values += (photo_path.name if photo_path else old_photo, json.dumps(attrs, ensure_ascii=False))
                     if site_id:
                         db.execute("""UPDATE sites SET code=?,name=?,region=?,city=?,address=?,area=?,floors=?,hours=?,
                                       responsible=?,type_id=?,photo=?,attributes=? WHERE id=?""", (*values, site_id))
                     else:
                         site_id = db.execute("""INSERT INTO sites(code,name,region,city,address,area,floors,hours,
                                      responsible,type_id,photo,attributes) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""", values).lastrowid
-                if photo_path and existing and existing["photo"]:
-                    (Path(app.config["UPLOAD_DIR"]) / existing["photo"]).unlink(missing_ok=True)
+                if photo_path and old_photo:
+                    (Path(app.config["UPLOAD_DIR"]) / old_photo).unlink(missing_ok=True)
                 flash("Карточка отделения сохранена.", "success")
                 return redirect(url_for("site_detail", site_id=site_id), code=303)
             except (InputError, sqlite3.IntegrityError) as exc:
@@ -358,17 +443,24 @@ def create_app(config=None):
                                site=existing, form=form, attrs=attrs, fields=fields, types=catalog("site_type"))
 
     @app.post("/sites/<int:site_id>/assets")
-    def new_asset(site_id):
+    @app.post("/sites/<int:site_id>/assets/<int:asset_id>/edit")
+    def new_asset(site_id, asset_id=None):
         require_permission("work")
-        visible_site(site_id)
         try:
             kind = entity("asset_type", request.form.get("type_id"))
             name = required(request.form.get("name"), "название оборудования")
             serial = optional(request.form.get("serial"), "инвентарный номер", 80)
             db = get_db()
             with mutation(db):
-                db.execute("INSERT INTO assets(site_id,type_id,name,serial) VALUES (?,?,?,?)", (site_id, kind["id"], name, serial))
-            flash("Оборудование добавлено.", "success")
+                visible_site(site_id)
+                if asset_id is None:
+                    db.execute("INSERT INTO assets(site_id,type_id,name,serial) VALUES (?,?,?,?)", (site_id, kind["id"], name, serial))
+                elif not db.execute(
+                    "UPDATE assets SET type_id=?,name=?,serial=? WHERE site_id=? AND id=?",
+                    (kind["id"], name, serial, site_id, asset_id),
+                ).rowcount:
+                    abort(404)
+            flash("Оборудование сохранено.", "success")
         except (InputError, sqlite3.IntegrityError) as exc:
             flash("Оборудование с таким названием уже есть." if isinstance(exc, sqlite3.IntegrityError) else str(exc), "error")
         return redirect(url_for("site_detail", site_id=site_id) + "#equipment", code=303)
@@ -378,14 +470,36 @@ def create_app(config=None):
         sites = site_scope()
         resources = catalog("resource")
         opts = query_options(sites)
+        all_sites = {s["code"]: s for s in sites}
+        all_resources = {r["code"]: r for r in resources}
         form = dict(site_code=request.args.get("site", ""), resource=opts["resource"]["code"], month=opts["month"])
+        editing = None
+        if request.args.get("edit") == "1":
+            require_permission("reading")
+            site = all_sites.get(form["site_code"])
+            if site is None or any(form[key] != request.args.get(key) for key in ("resource", "month")):
+                abort(404)
+            editing = get_db().execute(
+                """SELECT r.*, a.visitors FROM readings r
+                   LEFT JOIN attendance a ON a.site_id=r.site_id AND a.month=r.month
+                   WHERE r.site_id=? AND r.resource_id=? AND r.month=?""",
+                (site["id"], opts["resource"]["id"], opts["month"]),
+            ).fetchone()
+            if editing is None:
+                abort(404)
+            form.update(value=number(editing["value"]/1000, 3).replace("\u202f", " "),
+                        visitors=editing["visitors"],
+                        previous_final=number(editing["previous_final"]/1000, 3).replace("\u202f", " ")
+                        if editing["previous_final"] is not None else "")
         if request.method == "POST":
             require_permission("reading")
-            form = request.form.to_dict()
-            all_sites = {s["code"]: s for s in sites}
-            all_resources = {r["code"]: r for r in resources}
+            posted = request.form.to_dict()
+            if editing is not None:
+                form.update({key: posted.get(key) or "" for key in ("value", "visitors", "previous_final")})
+            else:
+                form = posted
             try:
-                if request.form.get("action") == "import":
+                if editing is None and posted.get("action") == "import":
                     items = []
                     for lineno, row in imported_rows(request.files.get("file")):
                         try:
@@ -398,6 +512,9 @@ def create_app(config=None):
                     items = [parse_reading(form, all_sites, all_resources)]
                 db = get_db()
                 with mutation(db):
+                    permitted = {s["id"] for s in site_scope()}
+                    if any(entry[0] not in permitted for entry in items):
+                        abort(404)
                     save_readings(db, items)
                 flash(f"Сохранено записей: {len(items)}.", "success")
                 first_resource = next(resource for resource in resources if resource["id"] == items[0][1])
@@ -411,7 +528,7 @@ def create_app(config=None):
                WHERE r.resource_id=? AND r.month=? ORDER BY s.code""", (opts["resource"]["id"], opts["month"]))
             if r["site_id"] in visible]
         return render_template("readings.html", title="Показания", sites=sites, resources=resources,
-                               opts=opts, form=form, history=history)
+                               opts=opts, form=form, history=history, editing=editing)
 
     @app.get("/readings/template.<fmt>")
     def reading_template(fmt):
@@ -449,48 +566,55 @@ def create_app(config=None):
                                selected_month=month, selected_state=active_state, grid=monthcalendar(year, month_no), by_day=by_day)
 
     @app.route("/works/new", methods=["GET", "POST"])
-    def work_new():
+    @app.route("/works/<int:work_id>/edit", methods=["GET", "POST"])
+    def work_new(work_id=None):
         require_permission("work")
         sites = site_scope()
-        form = {"site_id": request.args.get("site", ""), "title": request.args.get("title", "")[:120],
+        job = visible_work(work_id) if work_id is not None else None
+        form = dict(job) if job else {"site_id": request.args.get("site", ""), "title": request.args.get("title", "")[:120],
                 "description": request.args.get("detail", "")[:300], "due": request.args.get("due", date.today().isoformat())}
         if request.method == "POST":
             form = request.form.to_dict()
             try:
-                site = visible_site(form.get("site_id"))
                 kind = entity("work_type", form.get("type_id"))
                 asset = form.get("asset_id") or None
-                if asset and not get_db().execute("SELECT id FROM assets WHERE id=? AND site_id=?", (asset, site["id"])).fetchone():
-                    raise InputError("Это оборудование относится к другому отделению.")
                 title = required(form.get("title"), "название")
                 due = as_date(form.get("due"))
+                contractor = optional(form.get("contractor"), "подрядчик")
+                description = optional(form.get("description"), "описание", 600)
                 db = get_db()
                 with mutation(db):
-                    db.execute("""INSERT INTO works(site_id,type_id,asset_id,title,contractor,due,state,description)
-                                  VALUES (?,?,?,?,?,?,'planned',?)""",
-                               (site["id"], kind["id"], asset, title, optional(form.get("contractor"), "подрядчик"), due,
-                                optional(form.get("description"), "описание", 600)))
-                flash("Работа запланирована.", "success")
-                return redirect(url_for("works", month=due[:7]), code=303)
+                    site = visible_site(form.get("site_id"))
+                    if asset and not db.execute("SELECT id FROM assets WHERE id=? AND site_id=?", (asset, site["id"])).fetchone():
+                        raise InputError("Это оборудование относится к другому отделению.")
+                    values = (site["id"], kind["id"], asset, title, contractor, due, description)
+                    if job:
+                        visible_work(work_id)
+                        db.execute("UPDATE works SET site_id=?,type_id=?,asset_id=?,title=?,contractor=?,due=?,description=? WHERE id=?",
+                                   (*values, work_id))
+                    else:
+                        work_id = db.execute(
+                            """INSERT INTO works(site_id,type_id,asset_id,title,contractor,due,description,state)
+                               VALUES (?,?,?,?,?,?,?,'planned')""", values
+                        ).lastrowid
+                flash("Изменения сохранены." if job else "Работа запланирована.", "success")
+                return redirect(url_for("works", month=due[:7]) + f"#work-{work_id}", code=303)
             except InputError as exc:
                 flash(str(exc), "error")
         ids = {s["id"] for s in sites}
         assets = [a for a in get_db().execute("SELECT id,site_id,name FROM assets ORDER BY name") if a["site_id"] in ids]
-        return render_template("work_form.html", title="Запланировать работу", sites=sites,
+        return render_template("work_form.html", title="Редактировать работу" if job else "Запланировать работу", sites=sites,
                                work_types=catalog("work_type"), form=form, assets=assets)
 
     @app.post("/works/<int:work_id>/state")
     def work_state(work_id):
         require_permission("work")
-        job = get_db().execute("SELECT * FROM works WHERE id=?", (work_id,)).fetchone()
-        if job is None:
-            abort(404)
-        visible_site(job["site_id"])
         state = request.form.get("state")
         if state not in STATES:
             abort(400)
         db = get_db()
         with mutation(db):
+            job = visible_work(work_id)
             db.execute("UPDATE works SET state=?,finished=? WHERE id=?", (state, date.today().isoformat() if state == "done" else None, work_id))
         flash("Статус работы обновлён.", "success")
         return redirect(url_for("works", month=job["due"][:7]) + f"#work-{work_id}", code=303)
@@ -499,10 +623,11 @@ def create_app(config=None):
     def settings():
         if request.method == "POST":
             require_permission("settings")
+            editing_tariff = request.form.get("action") == "tariff"
             try:
                 db = get_db()
                 with mutation(db):
-                    if request.form.get("action") == "tariff":
+                    if editing_tariff:
                         resource = entity("resource", request.form.get("resource_id"))
                         region = required(request.form.get("region"), "регион")
                         if not db.execute("SELECT 1 FROM sites WHERE region=? LIMIT 1", (region,)).fetchone():
@@ -533,7 +658,7 @@ def create_app(config=None):
                         else:
                             db.execute("INSERT INTO catalog(kind,code,name,detail) VALUES (?,?,?,?)", (kind, code, name, detail))
                 flash("Настройки сохранены.", "success")
-                return redirect(url_for("settings"), code=303)
+                return redirect(url_for("settings", _anchor="tariffs" if editing_tariff else None), code=303)
             except (InputError, sqlite3.IntegrityError) as exc:
                 flash("Такой код уже используется в справочнике." if isinstance(exc, sqlite3.IntegrityError) else str(exc), "error")
         profile = json.loads((ROOT / "data/calibration.json").read_text(encoding="utf-8"))

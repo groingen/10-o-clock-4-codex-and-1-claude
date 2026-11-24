@@ -19,27 +19,20 @@
       <span class="brand-icon">{{ icon('bolt') }}</span>
       <span>Энергоконтроль <small>Эксплуатация отделений</small></span>
     </a>
-    <details class="role-switch">
-      <summary>{{ icon('user') }} <span>{{ roles[role][0] }}</span> {{ icon('chevron') }}</summary>
-      <div class="role-menu">
-        <p>Демонстрационные роли</p>
-        {% for key, item in roles.items() %}
-        <form action="{{ url_for('change_role') }}" method="post">
-          <input type="hidden" name="csrf" value="{{ csrf }}">
-          <button class="role-choice{% if key == role %} chosen{% endif %}" name="role" value="{{ key }}">
-            {{ item[0] }} <small>{{ item[1] }}</small>
-          </button>
-        </form>
-        {% endfor %}
-      </div>
-    </details>
+    {% if role and not show_role_picker %}
+    <a class="role-switch" href="{{ url_for('role_selection') }}">
+      {{ icon('user') }} <span>{{ roles[role][0] }}<small>Сменить роль</small></span> {{ icon('arrow') }}
+    </a>
+    {% endif %}
   </div>
+  {% if role and not show_role_picker %}
   <nav aria-label="Основные разделы" class="shell tabs">
-    {% for route, label, ico, prefix in [('home','Обзор','grid','/'),('sites','Отделения','building','/sites'),('readings','Показания','gauge','/readings'),('analytics','Аналитика','chart','/analytics'),('works','Работы','calendar','/works'),('settings','Настройки','settings','/settings')] %}
+    {% for route, label, ico, prefix in [('home','Обзор','grid','/'),('sites','Отделения','building','/sites'),('readings','Показания','gauge','/readings'),('analytics','Аналитика','chart','/analytics'),('works','Работы','calendar','/works'),('employees','Сотрудники','user','/employees'),('settings','Настройки','settings','/settings')] if (route != 'employees' or can('employee_view')) and (route != 'settings' or can('settings')) %}
       {% set selected = request.path == '/' if prefix == '/' else request.path.startswith(prefix) %}
       <a href="{{ url_for(route) }}"{% if selected %} aria-current="page"{% endif %}>{{ icon(ico) }}{{ label }}</a>
     {% endfor %}
   </nav>
+  {% endif %}
 </header>
 <main id="main" class="shell main-area">
   {% with notices = get_flashed_messages(with_categories=true) %}
@@ -47,6 +40,6 @@
   {% endwith %}
   {% block body %}{% endblock %}
 </main>
-<footer class="shell footer"><span>Энергоконтроль</span><span>Демонстрационные данные · {{ roles[role][0] }}</span><a href="{{ url_for('openapi') }}">Документация API</a></footer>
+<footer class="shell footer"><span>Энергоконтроль</span><span>Демонстрационные данные{% if role %} · {{ roles[role][0] }}{% endif %}</span>{% if role and not show_role_picker %}<a href="{{ url_for('openapi') }}">Документация API</a>{% endif %}</footer>
 </body>
 </html>

@@ -1,0 +1,31 @@
+{% extends 'base.html' %}
+{% from 'ui.html' import field, icon, title_block with context %}
+{% block body %}
+{% call title_block('Сотрудники', 'Штат доступных отделений') %}
+  {% if can('employees') %}<a class="button primary" href="{{ url_for('edit_employee', site=selected_site) }}">{{ icon('plus') }} Добавить сотрудника</a>{% endif %}
+{% endcall %}
+<section class="panel" aria-label="Список сотрудников">
+  <form class="filters" method="get" aria-label="Фильтры сотрудников">
+    {{ field('Поиск','q',search,type='search',required=false,placeholder='ФИО или должность') }}
+    <label class="field"><span>Отделение</span><select name="site"><option value="">Все доступные отделения</option>
+      {% for site in sites %}<option value="{{ site.id }}"{% if site.id|string == selected_site %} selected{% endif %}>{{ site.code }} · {{ site.name }}</option>{% endfor %}
+    </select></label>
+    <label class="field"><span>Статус</span><select name="status">
+      <option value="active"{% if status == 'active' %} selected{% endif %}>Работают</option>
+      <option value="inactive"{% if status == 'inactive' %} selected{% endif %}>Неактивные</option>
+      <option value="all"{% if status == 'all' %} selected{% endif %}>Все</option>
+    </select></label>
+    <button class="button secondary" type="submit">{{ icon('search') }} Найти</button>
+  </form>
+  <div class="table-wrap table-in-panel"><table>
+    <thead><tr><th>Сотрудник</th><th>Должность</th><th>Отделение</th><th>Статус</th>{% if can('employees') %}<th>Действия</th>{% endif %}</tr></thead>
+    <tbody>{% for employee, site in rows %}<tr>
+      <td><strong>{{ employee.name }}</strong></td><td>{{ employee.position }}</td>
+      <td><a href="{{ url_for('site_detail', site_id=site.id) }}">{{ site.code }} · {{ site.name }}</a><small>{{ site.region }}</small></td>
+      <td><span class="flag {{ 'good' if employee.active else 'neutral' }}">{{ 'Работает' if employee.active else 'Неактивен' }}</span></td>
+      {% if can('employees') %}<td><a href="{{ url_for('edit_employee', employee_id=employee.id) }}" aria-label="Изменить карточку: {{ employee.name }}">Изменить</a></td>{% endif %}
+    </tr>{% else %}<tr><td colspan="{{ 5 if can('employees') else 4 }}" class="empty">По этим условиям сотрудников нет.</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <p class="table-note">Сотрудников в списке: {{ rows|length }}</p>
+</section>
+{% endblock %}

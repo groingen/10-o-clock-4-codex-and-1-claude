@@ -24,6 +24,15 @@ CREATE TABLE IF NOT EXISTS sites (
 );
 CREATE INDEX IF NOT EXISTS sites_region_type ON sites(region, type_id);
 
+CREATE TABLE IF NOT EXISTS employees (
+    id INTEGER PRIMARY KEY,
+    site_id INTEGER NOT NULL REFERENCES sites(id),
+    name TEXT NOT NULL,
+    position TEXT NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1))
+);
+CREATE INDEX IF NOT EXISTS employees_site ON employees(site_id, active, name);
+
 CREATE TABLE IF NOT EXISTS readings (
     site_id INTEGER NOT NULL REFERENCES sites(id),
     resource_id INTEGER NOT NULL REFERENCES catalog(id),

@@ -10,6 +10,7 @@ from flask import current_app, g
 ROOT = Path(__file__).resolve().parents[1]
 DEMO_MONTH = "2026-10"
 DEMO_REGIONS = ("Москва", "Республика Татарстан", "Свердловская область")
+DEMO_STAFF_SITE_ID = 1
 BASE_RESOURCES = (
     ("electricity", "Электроэнергия", "кВт·ч"),
     ("heat", "Тепло", "Гкал"),
@@ -69,19 +70,30 @@ def init_db(path, with_demo=True):
         conn.execute("PRAGMA journal_mode=WAL")
         conn.executescript((ROOT / "server/schema.sql").read_text(encoding="utf-8"))
         with mutation(conn):
-            if conn.execute("SELECT COUNT(*) FROM catalog").fetchone()[0]:
-                return
-            items = [
-                *(("resource", *resource) for resource in BASE_RESOURCES),
-                *(("site_type", f"site-{i}", label, "") for i, label in enumerate(SITE_LABELS, 1)),
-                *(("asset_type", f"asset-{i}", label, "") for i, label in enumerate(("Счётчик", "Вентиляция", "Отопление"), 1)),
-                *(("work_type", f"work-{i}", label, "") for i, label in enumerate(WORK_LABELS, 1)),
-                ("field", "year", "Год постройки", "number"),
-                ("field", "accessible", "Доступная среда", "boolean"),
-            ]
-            conn.executemany("INSERT INTO catalog(kind, code, name, detail) VALUES (?, ?, ?, ?)", items)
-            if with_demo:
-                seed_demo(conn)
+            if not conn.execute("SELECT 1 FROM catalog LIMIT 1").fetchone():
+                items = [
+                    *(("resource", *resource) for resource in BASE_RESOURCES),
+                    *(("site_type", f"site-{i}", label, "") for i, label in enumerate(SITE_LABELS, 1)),
+                    *(("asset_type", f"asset-{i}", label, "") for i, label in enumerate(("Счётчик", "Вентиляция", "Отопление"), 1)),
+                    *(("work_type", f"work-{i}", label, "") for i, label in enumerate(WORK_LABELS, 1)),
+                    ("field", "year", "Год постройки", "number"),
+                    ("field", "accessible", "Доступная среда", "boolean"),
+                ]
+                conn.executemany("INSERT INTO catalog(kind, code, name, detail) VALUES (?, ?, ?, ?)", items)
+                if with_demo:
+                    seed_demo(conn)
+            if with_demo and not conn.execute("SELECT 1 FROM employees LIMIT 1").fetchone():
+                conn.executemany(
+                    """INSERT INTO employees(site_id, name, position)
+                       SELECT id, ?, ? FROM sites WHERE code = ?""",
+                    (
+                        ("Анна Орлова", "Начальник отделения", "ЭК-001"),
+                        ("Илья Лебедев", "Оператор связи", "ЭК-001"),
+                        ("Тимур Сафиуллин", "Начальник отделения", "ЭК-017"),
+                        ("Лилия Нуриева", "Оператор связи", "ЭК-017"),
+                        ("Ольга Соколова", "Начальник отделения", "ЭК-033"),
+                    ),
+                )
 
 
 def seed_demo(conn):

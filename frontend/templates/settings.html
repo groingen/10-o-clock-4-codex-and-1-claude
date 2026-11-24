@@ -29,7 +29,7 @@
   <section class="panel data-panel"><h2>Как устроены демоданные</h2><p>Карточки и показания отделений сгенерированы. Параметры сезонности и диапазоны откалиброваны по открытым данным.</p><p>{{ number(profile.postal_rows) }} строк справочника Почты · {{ number(profile.bdg_buildings) }} зданий BDG2 · {{ number(profile.dgs_orders) }} заявок DGS</p><a href="{{ url_for('openapi') }}">Открыть описание API</a></section>
   {% endif %}
 </div>
-<section class="panel section-space">
+<section class="panel section-space" id="tariffs">
   <div class="panel-title"><div><h2>Тарифы ресурсов</h2><p>Расчёт использует последний тариф, действующий в месяце потребления</p></div></div>
   {% if can('settings') %}<form method="post" class="filters">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="tariff">
@@ -39,9 +39,17 @@
     {{ field('Цена за единицу, ₽','rate',type='number',attrs='min="0" step="0.0001"',placeholder='8,12') }}
     <button class="button primary">Сохранить тариф</button>
   </form>{% endif %}
-  <div class="table-wrap table-in-panel"><table><thead><tr><th>Регион</th><th>Ресурс</th><th>Действует с</th><th class="numeric">Тариф</th></tr></thead><tbody>
-    {% for item in tariffs %}<tr><td>{{ item.region }}</td><td>{{ item.resource }}</td><td>{{ month_label(item.start_month) }}</td><td class="numeric">{{ number(item.rate/10000,4) }} ₽ / {{ item.unit }}</td></tr>
-    {% else %}<tr><td colspan="4" class="empty">Тарифов пока нет.</td></tr>{% endfor %}
+  <div class="table-wrap table-in-panel"><table><thead><tr><th>Регион</th><th>Ресурс</th><th>Действует с</th><th class="numeric">Тариф</th>{% if can('settings') %}<th>Действия</th>{% endif %}</tr></thead><tbody>
+    {% for item in tariffs %}<tr><td>{{ item.region }}</td><td>{{ item.resource }}</td><td>{{ month_label(item.start_month) }}</td><td class="numeric">{{ number(item.rate/10000,4) }} ₽ / {{ item.unit }}</td>
+      {% if can('settings') %}<td><details><summary aria-label="Изменить тариф: {{ item.region }}, {{ item.resource }}, {{ month_label(item.start_month) }}">Изменить</summary>
+        <form method="post" class="filters">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="tariff">
+          <input type="hidden" name="region" value="{{ item.region }}"><input type="hidden" name="resource_id" value="{{ item.resource_id }}"><input type="hidden" name="start_month" value="{{ item.start_month }}">
+          {{ field('Цена за единицу, ₽','rate',item.rate/10000,type='number',attrs='min="0" step="0.0001"') }}
+          <button class="button mini secondary" type="submit">Сохранить</button>
+        </form>
+      </details></td>{% endif %}
+    </tr>{% else %}<tr><td colspan="{{ 5 if can('settings') else 4 }}" class="empty">Тарифов пока нет.</td></tr>{% endfor %}
   </tbody></table></div>
 </section>
 {% if can('settings') %}<section class="panel section-space data-panel"><h2>Источники демоданных</h2><p>Открытая выборка обработана локально. Приложение запускается с сохранёнными агрегатами.</p><a href="{{ url_for('openapi') }}">Открыть описание API</a></section>{% endif %}

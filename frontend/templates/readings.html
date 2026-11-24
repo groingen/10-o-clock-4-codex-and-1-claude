@@ -6,18 +6,27 @@
 <div class="overview-grid form-layout">
   <form method="post" class="panel form-panel">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="manual">
-    <div class="panel-title"><div><h2>Ручной ввод</h2><p>Новая запись или исправление показания за месяц</p></div></div>
+    <div class="panel-title"><div>
+      <h2>{{ 'Изменить показания' if editing else 'Ручной ввод' }}</h2>
+      <p>{% if editing %}{{ form.site_code }} · {{ opts.resource.name }} · {{ month_label(opts.month) }}
+        {% else %}Новая запись или исправление показания за месяц{% endif %}</p>
+    </div></div>
     <div class="form-grid">
+      {% if not editing %}
       <label class="field"><span>Отделение</span><select name="site_code" required><option value="">Выберите отделение</option>{% for site in sites %}<option value="{{ site.code }}"{% if site.code == form.get('site_code') %} selected{% endif %}>{{ site.code }} · {{ site.name }}</option>{% endfor %}</select></label>
       <label class="field"><span>Ресурс</span><select name="resource" required>{% for resource in resources %}<option value="{{ resource.code }}"{% if resource.code == form.get('resource') %} selected{% endif %}>{{ resource.name }} · {{ resource.detail }}</option>{% endfor %}</select></label>
       {{ field('Месяц','month',form.get('month',opts.month),type='month') }}
+      {% endif %}
       {{ field('Показание на конец месяца','value',form.get('value',''),attrs='inputmode="decimal"',placeholder='Например, 12 845,7') }}
       {{ field('Посетители за месяц','visitors',form.get('visitors',''),type='number',required=false,attrs='min="0" step="1"') }}
     </div>
     <details{% if form.get('previous_final') %} open{% endif %}><summary>Счётчик заменили</summary><p>Введите итоговое показание старого прибора. Основное поле должно содержать показание нового прибора.</p>{{ field('Старый счётчик · итоговое показание','previous_final',form.get('previous_final',''),required=false,attrs='inputmode="decimal"') }}</details>
-    <button class="button primary" type="submit">{{ icon('check') }} Сохранить показания</button>
+    <div class="actions">
+      <button class="button primary" type="submit">{{ icon('check') }} Сохранить показания</button>
+      {% if editing %}<a class="button secondary" href="{{ url_for('readings', month=opts.month, resource=opts.resource.code) }}">Отмена</a>{% endif %}
+    </div>
   </form>
-  <form class="panel form-panel import-box" method="post" enctype="multipart/form-data">
+  <form class="panel form-panel import-box" method="post" action="{{ url_for('readings') }}" enctype="multipart/form-data">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="import">
     <span class="metric-icon blue">{{ icon('upload') }}</span>
     <h2>Импорт файла</h2><p>CSV или XLSX, до 5000 строк. Если в файле есть ошибки, сервис покажет их и сохранит прежние записи.</p>
@@ -30,9 +39,10 @@
 <section class="panel section-space">
   <div class="panel-title"><div><h2>Журнал показаний</h2><p>{{ history|length }} записей · {{ month_label(opts.month) }}</p></div></div>
   {{ filters(opts, true, false, false) }}
-  <div class="table-wrap table-in-panel"><table><thead><tr><th>Отделение</th><th>Ресурс</th><th>Месяц</th><th class="numeric">На счётчике</th></tr></thead><tbody>
-  {% for row in history %}<tr><td><a class="item-title" href="{{ url_for('site_detail',site_id=row.site_id) }}">{{ row.name }}</a><small>{{ row.code }}</small></td><td>{{ row.resource }}</td><td>{{ month_label(row.month) }}</td><td class="numeric">{{ number(row.value/1000,3) }} {{ row.unit }}</td></tr>
-  {% else %}<tr><td colspan="4" class="empty">Показаний по выбранным условиям пока нет.</td></tr>{% endfor %}
+  <div class="table-wrap table-in-panel"><table><thead><tr><th>Отделение</th><th>Ресурс</th><th>Месяц</th><th class="numeric">На счётчике</th>{% if can('reading') %}<th>Действия</th>{% endif %}</tr></thead><tbody>
+  {% for row in history %}<tr><td><a class="item-title" href="{{ url_for('site_detail',site_id=row.site_id) }}">{{ row.name }}</a><small>{{ row.code }}</small></td><td>{{ row.resource }}</td><td>{{ month_label(row.month) }}</td><td class="numeric">{{ number(row.value/1000,3) }} {{ row.unit }}</td>
+    {% if can('reading') %}<td><a href="{{ url_for('readings', edit=1, site=row.code, month=row.month, resource=opts.resource.code) }}" aria-label="Изменить показания: {{ row.name }}">Изменить</a></td>{% endif %}
+  </tr>{% else %}<tr><td colspan="{{ 5 if can('reading') else 4 }}" class="empty">Показаний по выбранным условиям пока нет.</td></tr>{% endfor %}
   </tbody></table></div>
 </section>
 {% endblock %}

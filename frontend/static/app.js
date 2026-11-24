@@ -92,16 +92,3 @@ if (catalogChoice) {
   catalogChoice.addEventListener("change", syncFields);
   syncFields();
 }
-
-const roleMenu = document.querySelector(".role-switch");
-if (roleMenu) {
-  document.addEventListener("click", event => {
-    if (roleMenu.open && !roleMenu.contains(event.target)) roleMenu.open = false;
-  });
-  roleMenu.addEventListener("keydown", event => {
-    if (event.key === "Escape") {
-      roleMenu.open = false;
-      roleMenu.querySelector("summary").focus();
-    }
-  });
-}
