@@ -26,7 +26,7 @@
     <label class="field" data-for-kind="field"><span>Тип поля</span><select name="field_type">{% for key,label in field_types.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></label>
     <button class="button primary">Добавить в справочник</button>
   </form>{% else %}
-  <section class="panel data-panel"><h2>Как устроены демоданные</h2><p>Карточки и показания отделений сгенерированы. Параметры сезонности и диапазоны откалиброваны по открытым данным.</p><p>{{ number(profile.postal_rows) }} строк справочника Почты · {{ number(profile.bdg_buildings) }} зданий BDG2 · {{ number(profile.dgs_orders) }} заявок DGS</p><a href="{{ url_for('openapi') }}">Открыть описание API</a></section>
+  <section class="panel data-panel"><h2>Как устроены демоданные</h2><p>Показания и эксплуатационные параметры сгенерированы. Для трёх регионов названия и индексы отделений взяты из открытого справочника Почты.</p><p>{{ number(profile.postal_rows) }} строк справочника Почты · {{ number(profile.bdg_buildings) }} зданий BDG2 · {{ number(profile.dgs_orders) }} заявок DGS</p><a href="{{ url_for('openapi') }}">Открыть описание API</a></section>
   {% endif %}
 </div>
 <section class="panel section-space" id="tariffs">

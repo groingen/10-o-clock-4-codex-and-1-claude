@@ -1,3 +1,4 @@
+import csv
 import json
 import random
 import sqlite3
@@ -82,6 +83,10 @@ def init_db(path, with_demo=True):
                 conn.executemany("INSERT INTO catalog(kind, code, name, detail) VALUES (?, ?, ?, ?)", items)
                 if with_demo:
                     seed_demo(conn)
+            # Add the regional reference sample once, including on existing demo databases.
+            if with_demo and conn.execute("PRAGMA user_version").fetchone()[0] < 1:
+                seed_demo(conn, extended=True)
+                conn.execute("PRAGMA user_version=1")
             if with_demo and not conn.execute("SELECT 1 FROM employees LIMIT 1").fetchone():
                 conn.executemany(
                     """INSERT INTO employees(site_id, name, position)
@@ -96,46 +101,63 @@ def init_db(path, with_demo=True):
                 )
 
 
-def seed_demo(conn):
+def seed_demo(conn, extended=False):
     profile = json.loads((ROOT / "data/calibration.json").read_text(encoding="utf-8"))
-    rng = random.Random(24)
+    rng = random.Random(25 if extended else 24)
     electricity = profile["comstock_electricity_shape"]
     heat = profile["comstock_heating_shape"]
     office_area = profile["bdg_office_area_median_m2"]
     intensity = profile["nyc_office_median_kwh_m2_year"]
     data_months = list(months_between(shift_month(DEMO_MONTH, -24), DEMO_MONTH))
-    type_ids = [row[0] for row in conn.execute("SELECT id FROM catalog WHERE kind='site_type' ORDER BY id")]
+    type_ids = [row[0] for row in conn.execute("SELECT id FROM catalog WHERE kind='site_type' ORDER BY id LIMIT 3")]
     asset_types = [row[0] for row in conn.execute("SELECT id FROM catalog WHERE kind='asset_type' ORDER BY id")]
     work_types = [row[0] for row in conn.execute("SELECT id FROM catalog WHERE kind='work_type' ORDER BY id")]
-    cities = ("Москва", "Казань", "Екатеринбург")
-    street_names = ("Энергетический проезд", "Сортировочный переулок", "Северный тракт")
-    first_ids = []
+    if extended:
+        offices = {}
+        with (ROOT / "data/post_offices.csv").open(encoding="utf-8", newline="") as file:
+            for row in csv.DictReader(file):
+                index = row["index"]
+                offices.setdefault(row["region"], []).append(
+                    (f"ОПС-{index}", f"ОПС {row['name']}", row["city"], f"Индекс {index}")
+                )
+        regions = [(region, "Демо-сотрудник", sites) for region, sites in offices.items()]
+    else:
+        regions = []
+        cities = ("Москва", "Казань", "Екатеринбург")
+        streets = ("Энергетический проезд", "Сортировочный переулок", "Северный тракт")
+        responsible = ("Анна Орлова", "Тимур Сафиуллин", "Ольга Соколова")
+        for r, (region, city, street, manager) in enumerate(zip(DEMO_REGIONS, cities, streets, responsible)):
+            sites = []
+            for n in range(16):
+                serial = r * 16 + n + 1
+                name = "Отделение «Северное»" if serial == 1 else f"Отделение № {serial:03d}"
+                sites.append((f"ЭК-{serial:03d}", name, city, f"{street}, {n + 1} · демо"))
+            regions.append((region, manager, sites))
     completion_ratio = sum(
         count for status, count in profile["dgs_status_counts"].items()
         if status.casefold() in {"closed", "complete", "completed"}
     ) / max(1, profile["dgs_orders"])
-    for r, (region, city) in enumerate(zip(DEMO_REGIONS, cities)):
+    for r, (region, manager, sites) in enumerate(regions, start=len(DEMO_REGIONS) if extended else 0):
         for resource_id, base_rate in enumerate((76000, 25400000, 462000, 78900), 1):
             rate = int(base_rate * (1 + r * 0.04))
             conn.executemany(
-                "INSERT INTO tariffs VALUES (?, ?, ?, ?)",
+                "INSERT INTO tariffs VALUES (?, ?, ?, ?) ON CONFLICT(region,resource_id,start_month) DO NOTHING",
                 [(region, resource_id, "2024-01", rate), (region, resource_id, "2026-07", int(rate * 1.06))],
             )
-        for n in range(16):
+        for n, (code, name, city, address) in enumerate(sites):
             size = (n + r) % len(type_ids)
             area = round(max(45, min(780, office_area * (0.21, 0.13, 0.055)[size] * rng.uniform(0.63, 1.32))))
             serial = r * 16 + n + 1
-            name = "Отделение «Северное»" if serial == 1 else f"Отделение № {serial:03d}"
-            site_id = conn.execute(
+            inserted = conn.execute(
                 """INSERT INTO sites(code,name,region,city,address,area,floors,hours,responsible,type_id,attributes)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
-                (f"ЭК-{serial:03d}", name, region, city, f"{street_names[r]}, {n + 1} · демо",
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(code) DO NOTHING""",
+                (code, name, region, city, address,
                  area, 2 if size == 0 else 1, "Пн–сб 09:00–19:00" if size != 2 else "Пн–пт 09:00–17:00",
-                 ("Анна Орлова", "Тимур Сафиуллин", "Ольга Соколова")[r],
-                 type_ids[size], json.dumps({"year": rng.randrange(1984, 2019), "accessible": size != 2})),
-            ).lastrowid
-            if n == 0:
-                first_ids.append(site_id)
+                 manager, type_ids[size], json.dumps({"year": rng.randrange(1984, 2019), "accessible": size != 2})),
+            )
+            if not inserted.rowcount:
+                continue
+            site_id = inserted.lastrowid
             for asset_type, label in zip(asset_types, ("Счётчик электроэнергии", "Приточная установка", "Тепловой узел")):
                 conn.execute("INSERT INTO assets(site_id,type_id,name,serial) VALUES (?,?,?,?)",
                              (site_id, asset_type, label, f"ДЕМО-{serial:03d}-{asset_type}"))

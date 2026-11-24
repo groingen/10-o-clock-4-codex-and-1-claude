@@ -45,10 +45,10 @@ class EnergyAppTest(unittest.TestCase):
         self.assertEqual(self.post("/role", role="unknown").status_code, 400)
         for role, count, reading, works, sites, employees, settings in (
             ("staff", 1, True, False, False, 403, False),
-            ("leader", 48, False, False, False, 200, False),
-            ("operations", 48, True, True, False, 403, False),
+            ("leader", 96, False, False, False, 200, False),
+            ("operations", 96, True, True, False, 403, False),
             ("regional", 16, True, True, True, 200, False),
-            ("admin", 48, True, True, True, 200, True),
+            ("admin", 96, True, True, True, 200, True),
         ):
             with self.subTest(role=role):
                 self.assertIn(f'name="role" value="{role}"', page)
@@ -116,10 +116,31 @@ class EnergyAppTest(unittest.TestCase):
         for route in ("/", "/sites", "/sites/1", "/readings", "/analytics", "/works", "/settings"):
             self.assertEqual(self.client.get(route).status_code, 200, route)
         result = self.analytics("&compare=year")
-        self.assertEqual((result["sites_count"], result["covered"], result["previous_month"]), (48, 46, "2025-10"))
+        self.assertEqual((result["sites_count"], result["covered"], result["previous_month"]), (96, 94, "2025-10"))
         self.assertTrue(any(x["site"]["id"] == 1 and x["resource"]["code"] == "electricity" for x in result["alerts"]))
         row = next(row for row in result["rows"] if row["site"]["id"] == 1)
         self.assertEqual(row["now"]["cents"], cents(row["now"]["usage"], row["now"]["rate"]))
+
+    def test_new_regions_in_registry_and_analytics(self):
+        for region, index, city in (("Санкт-Петербург", "196650", "Колпино"),
+                                    ("Иркутская область", "665700", "Братск"),
+                                    ("Пензенская область", "442530", "Кузнецк")):
+            with self.subTest(region=region):
+                registry = self.client.get("/sites", query_string={"region": region}).get_data(as_text=True)
+                self.assertIn("Найдено отделений: 16", registry)
+                self.assertIn(f"ОПС-{index}", registry)
+                report = self.client.get("/api/v1/analytics", query_string={"region": region, "month": "2026-10"}).json
+                self.assertEqual((report["sites_count"], report["covered"]), (16, 16))
+                office = next(row for row in report["rows"] if row["site"]["code"] == f"ОПС-{index}")
+                self.assertEqual(office["site"]["city"], city)
+                self.assertGreater(office["now"]["cents"], 0)
+
+        with closing(connect(self.db)) as db, db:
+            db.execute("UPDATE sites SET code='ИЗМЕНЁННЫЙ-КОД' WHERE code='ОПС-190000'")
+        init_db(self.db)
+        with closing(connect(self.db)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM sites").fetchone()[0], 96)
+            self.assertTrue(db.execute("SELECT 1 FROM sites WHERE code='ИЗМЕНЁННЫЙ-КОД'").fetchone())
 
     def test_tariff_arithmetic_and_meter_replacement(self):
         self.assertEqual(cents(300000, 70000), 210000)
@@ -177,10 +198,10 @@ class EnergyAppTest(unittest.TestCase):
         self.assertEqual(row["now"]["usage"], 4000)
         csv_download = self.client.get("/analytics/export.csv?resource=water&month=2026-10")
         parsed = list(csv.reader(io.StringIO(csv_download.data.decode("utf-8-sig")), delimiter=";"))
-        self.assertEqual(len(parsed), 50)
+        self.assertEqual(len(parsed), 98)
         excel = self.client.get("/analytics/export.xlsx?resource=water&month=2026-10")
         readback = load_workbook(io.BytesIO(excel.data), read_only=True, data_only=True)
-        self.assertEqual(readback.active.max_row, 50)
+        self.assertEqual(readback.active.max_row, 98)
         readback.close()
 
     def test_work_create_close_and_region_scope(self):
