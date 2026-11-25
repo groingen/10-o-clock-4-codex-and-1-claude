@@ -2,17 +2,15 @@
 {% from 'ui.html' import icon, metric, filters, chart, alerts with context %}
 {% block body %}
 <section class="hero" data-enter>
-  <div class="hero-copy">
-    <p class="overline"><span></span> УЧЁТ РЕСУРСОВ И ЭКСПЛУАТАЦИЯ</p>
-    <h1>Энергоэффективность <br>отделений</h1>
-    <p class="hero-lead">Показания, расходы и работы по всей сети. Узнайте, где выросло потребление и что проверить.</p>
-    <div class="actions">
-      {% if can('reading') %}<a class="button primary" href="{{ url_for('readings') }}">{{ icon('plus') }} Внести показания</a>
-      {% else %}<a class="button primary" href="{{ url_for('analytics') }}">{{ icon('chart') }} Открыть аналитику</a>{% endif %}
-      <a class="button secondary" href="{{ url_for('sites') }}">Открыть реестр {{ icon('arrow') }}</a>
-    </div>
+  <div>
+    <h1>Энергоэффективность отделений</h1>
+    <p class="hero-lead">Показания, расходы и работы по отделениям. Сравнивайте потребление и проверяйте отклонения.</p>
   </div>
-  <div class="hero-art"><img src="{{ url_for('static',filename='assets/branch.webp') }}" alt="Модель отделения со счётчиком ресурсов" width="1050" height="700"></div>
+  <div class="actions hero-actions">
+    {% if can('reading') %}<a class="button primary" href="{{ url_for('readings') }}">{{ icon('plus') }} Внести показания</a>
+    {% else %}<a class="button primary" href="{{ url_for('analytics') }}">{{ icon('chart') }} Открыть аналитику</a>{% endif %}
+    <a class="button secondary" href="{{ url_for('sites') }}">Открыть реестр {{ icon('arrow') }}</a>
+  </div>
 </section>
 <section class="overview" aria-labelledby="overview">
   <header class="section-heading"><div><h2 id="overview">Сводка по сети</h2><p>{{ month_label(report.month) }} · {{ opts.resource.name }}</p></div><a href="{{ url_for('analytics',resource=opts.resource.code,month=opts.month,region=opts.region) }}" class="text-link">Вся аналитика {{ icon('arrow') }}</a></header>

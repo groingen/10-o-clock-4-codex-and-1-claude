@@ -20,19 +20,17 @@
       <span>Энергоконтроль <small>Эксплуатация отделений</small></span>
     </a>
     {% if role and not show_role_picker %}
+    <nav aria-label="Основные разделы" class="tabs">
+      {% for route, label, prefix in [('home','Обзор','/'),('sites','Отделения','/sites'),('readings','Показания','/readings'),('analytics','Аналитика','/analytics'),('works','Работы','/works'),('employees','Сотрудники','/employees'),('settings','Настройки','/settings')] if (route != 'employees' or can('employee_view')) and (route != 'settings' or can('settings')) %}
+        {% set selected = request.path == '/' if prefix == '/' else request.path.startswith(prefix) %}
+        <a href="{{ url_for(route) }}"{% if selected %} aria-current="page"{% endif %}>{{ label }}</a>
+      {% endfor %}
+    </nav>
     <a class="role-switch" href="{{ url_for('role_selection') }}">
       {{ icon('user') }} <span>{{ roles[role][0] }}<small>Сменить роль</small></span> {{ icon('arrow') }}
     </a>
     {% endif %}
   </div>
-  {% if role and not show_role_picker %}
-  <nav aria-label="Основные разделы" class="shell tabs">
-    {% for route, label, ico, prefix in [('home','Обзор','grid','/'),('sites','Отделения','building','/sites'),('readings','Показания','gauge','/readings'),('analytics','Аналитика','chart','/analytics'),('works','Работы','calendar','/works'),('employees','Сотрудники','user','/employees'),('settings','Настройки','settings','/settings')] if (route != 'employees' or can('employee_view')) and (route != 'settings' or can('settings')) %}
-      {% set selected = request.path == '/' if prefix == '/' else request.path.startswith(prefix) %}
-      <a href="{{ url_for(route) }}"{% if selected %} aria-current="page"{% endif %}>{{ icon(ico) }}{{ label }}</a>
-    {% endfor %}
-  </nav>
-  {% endif %}
 </header>
 <main id="main" class="shell main-area">
   {% with notices = get_flashed_messages(with_categories=true) %}

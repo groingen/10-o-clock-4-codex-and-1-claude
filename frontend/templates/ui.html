@@ -36,7 +36,7 @@
   </select></label>
   <label class="field"><span>Период</span><input type="month" name="month" value="{{ opts.month }}" required></label>{% endif %}
   {% if comparison %}<label class="field"><span>Сравнить с</span><select name="compare"><option value="month">Предыдущим месяцем</option><option value="year"{% if opts.mode == 'year' %} selected{% endif %}>Тем же месяцем год назад</option></select></label>{% endif %}
-  {% if location %}<label class="field"><span>Регион</span><select name="region"><option value="">Вся доступная сеть</option>
+  {% if location %}<label class="field"><span>Регион</span><select name="region"><option value="">Все доступные</option>
     {% for region in opts.regions %}<option{% if opts.region == region %} selected{% endif %}>{{ region }}</option>{% endfor %}
   </select></label>{% endif %}
   {% if site_type %}<label class="field"><span>Тип объекта</span><select name="type"><option value="">Все типы</option>

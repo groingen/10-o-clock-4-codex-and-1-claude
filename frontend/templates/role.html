@@ -2,21 +2,20 @@
 {% from 'ui.html' import icon with context %}
 {% block body %}
 <section class="role-welcome" aria-labelledby="role-title" data-enter>
-  <div>
+  <div class="role-intro">
     <h1 id="role-title">Выберите роль</h1>
-    <p>В демонстрационном режиме можно войти в любом качестве и проверить, какие данные доступны для просмотра и редактирования.</p>
+    <p>Роль определяет, какие отделения и действия доступны в демонстрационном режиме.</p>
     {% if role %}<a class="text-link" href="{{ url_for('home') }}">Продолжить в текущей роли {{ icon('arrow') }}</a>{% endif %}
   </div>
-  <img src="{{ url_for('static',filename='assets/branch.webp') }}" alt="" width="1050" height="700">
+  <form class="role-grid" action="{{ url_for('change_role') }}" method="post" aria-labelledby="role-title">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% for key, item in roles.items() %}
+    <button type="submit" class="role-card{% if key == role %} current{% endif %}" name="role" value="{{ key }}"{% if key == role %} aria-current="true"{% endif %}>
+      <span class="metric-icon blue">{{ icon(item[3]) }}</span>
+      <span class="role-card-copy"><strong>{{ item[0] }}</strong><small>{{ item[1] }}</small><span>{{ item[2] }}</span></span>
+      <span class="role-card-action">{{ icon('check' if key == role else 'arrow') }}</span>
+    </button>
+    {% endfor %}
+  </form>
 </section>
-<form class="role-grid" action="{{ url_for('change_role') }}" method="post" aria-labelledby="role-title">
-  <input type="hidden" name="csrf" value="{{ csrf }}">
-  {% for key, item in roles.items() %}
-  <button type="submit" class="role-card{% if key == role %} current{% endif %}" name="role" value="{{ key }}"{% if key == role %} aria-current="true"{% endif %}>
-    <span class="metric-icon blue">{{ icon(item[3]) }}</span>
-    <span class="role-card-copy"><strong>{{ item[0] }}</strong><small>{{ item[1] }}</small><span>{{ item[2] }}</span></span>
-    <span class="role-card-action">{{ icon('check' if key == role else 'arrow') }}</span>
-  </button>
-  {% endfor %}
-</form>
 {% endblock %}
