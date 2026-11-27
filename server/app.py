@@ -11,12 +11,13 @@ from datetime import date, timedelta
 from pathlib import Path
 from zipfile import BadZipFile
 
-from flask import Flask, abort, flash, g, jsonify, redirect, render_template, request, send_file, send_from_directory, session, url_for
+from flask import Flask, abort, current_app, flash, g, jsonify, redirect, render_template, request, send_file, send_from_directory, session, url_for
 from openpyxl import Workbook
 
+from .advice import advice_context, advice_views, feedback_candidates
 from .db import DEMO_MONTH, DEMO_REGIONS, DEMO_STAFF_SITE_ID, ROOT, close_db, get_db, init_db, mutation
-from .imports import COLUMNS, InputError, as_date, as_month, as_number, imported_rows, optional, parse_reading, required, save_readings
-from .metrics import summary
+from .imports import COLUMNS, EXTRA_COLUMNS, InputError, as_date, as_month, as_number, imported_rows, optional, parse_reading, required, save_readings
+from .metrics import summary, work_effects
 
 ROLES = {
     "staff": ("Сотрудник отделения", "Своё отделение", "Вносит и исправляет показания и посещаемость.", "building"),
@@ -27,6 +28,7 @@ ROLES = {
 }
 PERMISSIONS = {
     "reading": {"staff", "operations", "regional", "admin"},
+    "advice_rating": {"staff", "operations", "regional", "admin"},
     "sites": {"regional", "admin"},
     "employee_view": {"leader", "regional", "admin"},
     "employees": {"regional", "admin"},
@@ -115,27 +117,88 @@ def query_options(sites):
             "types": catalog("site_type"), "filtered": filtered}
 
 
-def get_summary(options):
-    return summary(get_db(), options["filtered"], options["resource_list"], options["month"], options["resource"]["id"], options["mode"])
+def get_summary(options, *, peer_sites=None):
+    return summary(
+        get_db(), options["filtered"], options["resource_list"], options["month"],
+        options["resource"]["id"], options["mode"], peer_sites=peer_sites,
+        review_thresholds=current_app.config["REVIEW_THRESHOLDS"],
+    )
 
 
 def moments(sites):
     visible = {s["id"] for s in sites}
     return [
         dict(row) for row in get_db().execute(
-            """SELECT w.*, s.name AS site_name, s.code AS site_code, c.name AS kind
+            """SELECT w.*, s.name AS site_name, s.code AS site_code, c.name AS kind,
+                      a.month AS alert_month, a.resource_id AS alert_resource_id, a.confirmed_cause, a.action_taken,
+                      p.advice_code, p.applied AS advice_applied
                FROM works w JOIN sites s ON s.id=w.site_id JOIN catalog c ON c.id=w.type_id
+               LEFT JOIN alert_reviews a ON a.work_id=w.id
+               LEFT JOIN advice_applications p ON p.work_id=w.id
                ORDER BY w.due, w.id"""
         ) if row["site_id"] in visible
     ]
 
 
 def visible_work(work_id):
-    work = get_db().execute("SELECT * FROM works WHERE id=?", (work_id,)).fetchone()
+    work = get_db().execute(
+        """SELECT w.*, a.month AS alert_month, a.confirmed_cause, a.action_taken, p.advice_code, p.applied
+           FROM works w LEFT JOIN alert_reviews a ON a.work_id=w.id
+           LEFT JOIN advice_applications p ON p.work_id=w.id WHERE w.id=?""", (work_id,)
+    ).fetchone()
     if work is None:
         abort(404)
     visible_site(work["site_id"])
     return work
+
+
+def signal_for_work(db, site, resources, month, resource_id, sites):
+    report = summary(db, [site], resources, month, resource_id, peer_sites=sites,
+                     review_thresholds=current_app.config["REVIEW_THRESHOLDS"])
+    return next((item for item in report["review_queue"] if item["resource"]["id"] == resource_id), None)
+
+
+def advice_feedback(db, month, rater_id):
+    return {
+        (row["site_id"], row["resource_id"], row["advice_code"]): {
+            "count": row["votes"], "average": row["average"], "mine": row["mine"],
+        }
+        for row in db.execute(
+            """SELECT site_id, resource_id, advice_code, COUNT(*) AS votes, ROUND(AVG(stars), 2) AS average,
+                      MAX(CASE WHEN rater_id=? THEN stars END) AS mine
+               FROM advice_ratings WHERE month=? GROUP BY site_id, resource_id, advice_code""",
+            (rater_id, month),
+        )
+    }
+
+
+def attach_advice(db, signals, sites, month, rater_id):
+    feedback = advice_feedback(db, month, rater_id)
+    default = {"count": 0, "average": None, "mine": None}
+    for signal in signals:
+        sid, rid = signal["site"]["id"], signal["resource"]["id"]
+        for check in signal["checks"]:
+            check["rating"] = feedback.get((sid, rid, check["code"]), default)
+    views = advice_views(db, signals, sites, month, rater_id)
+    for signal in signals:
+        signal["advice"] = views[signal["site"]["id"], signal["resource"]["id"]]
+
+
+def advice_target(site_id, code):
+    sites = site_scope()
+    site = next((site for site in sites if str(site["id"]) == str(site_id)), None)
+    resource = next((resource for resource in catalog("resource") if resource["code"] == code), None)
+    if site is None or resource is None:
+        abort(404)
+    return site, resource, sites
+
+
+def advice_request(payload):
+    site_id = payload.get("site_id")
+    code, advice_code = payload.get("resource"), payload.get("advice_code")
+    if type(site_id) is not int or site_id < 1 or not isinstance(code, str) or not isinstance(advice_code, str):
+        raise InputError("Укажите отделение, ресурс и код совета.")
+    return site_id, code, as_month(payload.get("month")), advice_code
 
 
 def table_data(report, resource):
@@ -205,6 +268,14 @@ def create_app(config=None):
                       SESSION_COOKIE_SECURE=os.getenv("ENERGY_SECURE_COOKIE") == "1", SEED_DEMO=True)
     if config:
         app.config.update(config)
+    thresholds = app.config.get("REVIEW_THRESHOLDS")
+    if thresholds is None:
+        thresholds = json.loads(os.getenv("ENERGY_REVIEW_THRESHOLDS", "{}"))
+    if not isinstance(thresholds, dict) or any(
+        type(value) not in (float, int) or not 0 < value <= 1 for value in thresholds.values()
+    ):
+        raise ValueError("ENERGY_REVIEW_THRESHOLDS должен задавать доли превышения от 0 до 1 по кодам ресурсов.")
+    app.config["REVIEW_THRESHOLDS"] = thresholds
     Path(app.config["DATABASE"]).parent.mkdir(parents=True, exist_ok=True)
     Path(app.config["UPLOAD_DIR"]).mkdir(parents=True, exist_ok=True)
     if not app.config["SECRET_KEY"]:
@@ -234,6 +305,8 @@ def create_app(config=None):
             return redirect(url_for("role_selection"), code=303 if request.method == "POST" else 302)
         if "_csrf" not in session:
             session["_csrf"] = secrets.token_urlsafe(24)
+        if request.endpoint in {"api_analytics", "api_rate_advice", "api_skip_advice", "api_advice_feedback"} and can("advice_rating") and "advice_rater" not in session:
+            session["advice_rater"] = secrets.token_urlsafe(24)
         if request.method == "POST":
             token = request.headers.get("X-CSRF-Token") or request.form.get("csrf", "")
             if not hmac.compare_digest(str(token), session["_csrf"]):
@@ -276,8 +349,11 @@ def create_app(config=None):
         new = request.form.get("role")
         if new not in ROLES:
             abort(400)
+        rater_id = session.get("advice_rater")
         session.clear()
         session["role"] = new
+        if rater_id is not None:
+            session["advice_rater"] = rater_id
         flash(f"Вы вошли как «{ROLES[new][0]}».", "success")
         return redirect(url_for("home"), code=303)
 
@@ -361,7 +437,7 @@ def create_app(config=None):
         site = visible_site(site_id)
         opts = query_options([site])
         opts["filtered"] = [site]
-        report = get_summary(opts)
+        report = get_summary(opts, peer_sites=site_scope())
         info = [{"name": item["name"], "detail": item["detail"], "value": json.loads(site["attributes"]).get(item["code"])}
                 for item in catalog("field")]
         assets = list(get_db().execute(
@@ -480,22 +556,29 @@ def create_app(config=None):
             if site is None or any(form[key] != request.args.get(key) for key in ("resource", "month")):
                 abort(404)
             editing = get_db().execute(
-                """SELECT r.*, a.visitors FROM readings r
+                """SELECT r.*, a.visitors, o.value AS start_value, o.recorded_on AS start_date,
+                          c.working_days, c.heating_degree_days
+                   FROM readings r
                    LEFT JOIN attendance a ON a.site_id=r.site_id AND a.month=r.month
+                   LEFT JOIN opening_readings o ON o.site_id=r.site_id AND o.resource_id=r.resource_id AND o.month=r.month
+                   LEFT JOIN monthly_conditions c ON c.site_id=r.site_id AND c.month=r.month
                    WHERE r.site_id=? AND r.resource_id=? AND r.month=?""",
                 (site["id"], opts["resource"]["id"], opts["month"]),
             ).fetchone()
             if editing is None:
                 abort(404)
-            form.update(value=number(editing["value"]/1000, 3).replace("\u202f", " "),
-                        visitors=editing["visitors"],
-                        previous_final=number(editing["previous_final"]/1000, 3).replace("\u202f", " ")
-                        if editing["previous_final"] is not None else "")
+            for key in ("value", "previous_final", "start_value"):
+                form[key] = number(editing[key] / 1000, 3).replace("\u202f", " ") if editing[key] is not None else ""
+            form.update(visitors=editing["visitors"], start_date=editing["start_date"], working_days=editing["working_days"])
+            if editing["heating_degree_days"] is not None:
+                form["heating_degree_days"] = editing["heating_degree_days"] / 10
         if request.method == "POST":
             require_permission("reading")
             posted = request.form.to_dict()
             if editing is not None:
-                form.update({key: posted.get(key) or "" for key in ("value", "visitors", "previous_final")})
+                for key in ("value", "visitors", "previous_final", *EXTRA_COLUMNS):
+                    if key in posted:
+                        form[key] = posted[key]
             else:
                 form = posted
             try:
@@ -571,32 +654,89 @@ def create_app(config=None):
         require_permission("work")
         sites = site_scope()
         job = visible_work(work_id) if work_id is not None else None
+        db = get_db()
+        alert_key = None
+        signal = None
+        if job is None and ("alert_month" in request.args or "alert_resource" in request.args):
+            site = visible_site(request.args.get("site"))
+            try:
+                alert_month = as_month(request.args.get("alert_month"))
+            except InputError as exc:
+                abort(400, description=str(exc))
+            resources = catalog("resource")
+            resource = next((r for r in resources if r["code"] == request.args.get("alert_resource")), None)
+            if resource is None:
+                abort(404)
+            alert_key = site["id"], resource["id"], alert_month
+            existing = db.execute(
+                "SELECT work_id FROM alert_reviews WHERE site_id=? AND resource_id=? AND month=?", alert_key
+            ).fetchone()
+            if existing:
+                return redirect(url_for("work_new", work_id=existing["work_id"]), code=303)
+            if request.method == "GET":
+                signal = signal_for_work(db, site, resources, alert_month, resource["id"], sites)
+                if signal is None:
+                    abort(404)
         form = dict(job) if job else {"site_id": request.args.get("site", ""), "title": request.args.get("title", "")[:120],
                 "description": request.args.get("detail", "")[:300], "due": request.args.get("due", date.today().isoformat())}
+        if signal:
+            form.update(title=signal["title"], description="\n".join(check["detail"] for check in signal["checks"])[:600])
         if request.method == "POST":
             form = request.form.to_dict()
             try:
+                advice_code = optional(form.get("advice_code"), "код совета", 64)
+                if advice_code and not alert_key:
+                    raise InputError("Выберите сигнал для работы по совету.")
                 kind = entity("work_type", form.get("type_id"))
                 asset = form.get("asset_id") or None
                 title = required(form.get("title"), "название")
                 due = as_date(form.get("due"))
                 contractor = optional(form.get("contractor"), "подрядчик")
                 description = optional(form.get("description"), "описание", 600)
-                db = get_db()
                 with mutation(db):
                     site = visible_site(form.get("site_id"))
                     if asset and not db.execute("SELECT id FROM assets WHERE id=? AND site_id=?", (asset, site["id"])).fetchone():
                         raise InputError("Это оборудование относится к другому отделению.")
                     values = (site["id"], kind["id"], asset, title, contractor, due, description)
                     if job:
-                        visible_work(work_id)
+                        locked_job = visible_work(work_id)
+                        if locked_job["alert_month"] and locked_job["site_id"] != site["id"]:
+                            raise InputError("Отделение в работе по сигналу изменить нельзя.")
                         db.execute("UPDATE works SET site_id=?,type_id=?,asset_id=?,title=?,contractor=?,due=?,description=? WHERE id=?",
                                    (*values, work_id))
                     else:
+                        selected_advice = None
+                        if alert_key:
+                            if site["id"] != alert_key[0]:
+                                raise InputError("Отделение должно совпадать с отделением сигнала.")
+                            existing = db.execute(
+                                "SELECT work_id FROM alert_reviews WHERE site_id=? AND resource_id=? AND month=?", alert_key
+                            ).fetchone()
+                            if existing:
+                                return redirect(url_for("work_new", work_id=existing["work_id"]), code=303)
+                            visible = site_scope()
+                            signal = signal_for_work(db, site, resources, alert_month, resource["id"], visible)
+                            if signal is None:
+                                raise InputError("По текущим показаниям этот сигнал больше не требует проверки.")
+                            if advice_code:
+                                view = advice_views(db, [signal], visible, alert_month, session.get("advice_rater"))
+                                selected_advice = view[site["id"], resource["id"]]["current"]
+                                if selected_advice is None or selected_advice["code"] != advice_code:
+                                    raise InputError("Обновите сигнал и выберите текущий совет.")
                         work_id = db.execute(
                             """INSERT INTO works(site_id,type_id,asset_id,title,contractor,due,description,state)
                                VALUES (?,?,?,?,?,?,?,'planned')""", values
                         ).lastrowid
+                        if alert_key:
+                            db.execute(
+                                "INSERT INTO alert_reviews(work_id,site_id,resource_id,month) VALUES (?,?,?,?)",
+                                (work_id, *alert_key),
+                            )
+                        if selected_advice:
+                            db.execute(
+                                "INSERT INTO advice_applications(work_id,advice_code,title,detail,context) VALUES (?,?,?,?,?)",
+                                (work_id, advice_code, selected_advice["title"], selected_advice["detail"], advice_context(signal)),
+                            )
                 flash("Изменения сохранены." if job else "Работа запланирована.", "success")
                 return redirect(url_for("works", month=due[:7]) + f"#work-{work_id}", code=303)
             except InputError as exc:
@@ -613,10 +753,28 @@ def create_app(config=None):
         if state not in STATES:
             abort(400)
         db = get_db()
-        with mutation(db):
-            job = visible_work(work_id)
-            db.execute("UPDATE works SET state=?,finished=? WHERE id=?", (state, date.today().isoformat() if state == "done" else None, work_id))
-        flash("Статус работы обновлён.", "success")
+        try:
+            with mutation(db):
+                job = visible_work(work_id)
+                finished = None
+                if state == "done":
+                    finished = job["finished"] or date.today().isoformat()
+                    if job["alert_month"]:
+                        cause = required(request.form.get("confirmed_cause", job["confirmed_cause"]), "подтверждённая причина", 400)
+                        action = required(request.form.get("action_taken", job["action_taken"]), "принятые меры", 600)
+                        db.execute("UPDATE alert_reviews SET confirmed_cause=?,action_taken=? WHERE work_id=?", (cause, action, work_id))
+                    if job["advice_code"]:
+                        applied = request.form.get("advice_applied")
+                        if applied is not None and applied not in {"0", "1"}:
+                            raise InputError("Укажите, применили ли совет.")
+                        if applied is None and job["applied"] is None:
+                            raise InputError("Укажите, применили ли совет.")
+                        if applied is not None:
+                            db.execute("UPDATE advice_applications SET applied=? WHERE work_id=?", (int(applied), work_id))
+                db.execute("UPDATE works SET state=?,finished=? WHERE id=?", (state, finished, work_id))
+            flash("Статус работы обновлён.", "success")
+        except InputError as exc:
+            flash(str(exc), "error")
         return redirect(url_for("works", month=job["due"][:7]) + f"#work-{work_id}", code=303)
 
     @app.route("/settings", methods=["GET", "POST"])
@@ -676,12 +834,114 @@ def create_app(config=None):
 
     @app.get("/api/v1/analytics")
     def api_analytics():
-        opts = query_options(site_scope())
-        return jsonify(resource=dict(opts["resource"]), **get_summary(opts))
+        sites = site_scope()
+        opts = query_options(sites)
+        report = get_summary(opts)
+        attach_advice(get_db(), report["alerts"], sites, opts["month"], session.get("advice_rater"))
+        rating_access = {"can_rate": can("advice_rating")}
+        if rating_access["can_rate"]:
+            rating_access["csrf_token"] = session["_csrf"]
+        return jsonify(resource=dict(opts["resource"]), advice_rating=rating_access, **report)
+
+    @app.post("/api/v1/advice-skips")
+    def api_skip_advice():
+        require_permission("advice_rating")
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict):
+            return jsonify(error="Ожидается объект JSON."), 400
+        try:
+            site_id, code, month, advice_code = advice_request(payload)
+        except InputError as exc:
+            return jsonify(error=str(exc)), 400
+        db = get_db()
+        rater_id = session["advice_rater"]
+        with mutation(db):
+            site, resource, sites = advice_target(site_id, code)
+            rid = resource["id"]
+            report = summary(db, [site], [resource], month, rid, peer_sites=sites,
+                             review_thresholds=app.config["REVIEW_THRESHOLDS"])
+            if not report["alerts"]:
+                abort(404)
+            signal = report["alerts"][0]
+            key = month, site_id, rid, advice_code, rater_id
+            attach_advice(db, [signal], sites, month, rater_id)
+            existing = db.execute(
+                """SELECT 1 FROM advice_skips WHERE month=? AND site_id=? AND resource_id=?
+                   AND advice_code=? AND rater_id=?""", key
+            ).fetchone()
+            if not existing:
+                current = signal["advice"]["current"]
+                if current is None or current["code"] != advice_code:
+                    return jsonify(error="Совет уже изменился.", advice=signal["advice"]), 409
+                db.execute("INSERT INTO advice_skips VALUES (?,?,?,?,?,?)", (*key, advice_context(signal)))
+                attach_advice(db, [signal], sites, month, rater_id)
+        return jsonify(advice=signal["advice"])
+
+    @app.get("/api/v1/advice-feedback")
+    def api_advice_feedback():
+        require_permission("advice_rating")
+        site, resource, _ = advice_target(request.args.get("site_id"), request.args.get("resource"))
+        current_month = date.today().strftime("%Y-%m")
+        try:
+            month = min(as_month(request.args.get("submitted_month", current_month)), current_month)
+        except InputError as exc:
+            return jsonify(error=str(exc)), 400
+        items = feedback_candidates(get_db(), site["id"], resource["id"], session["advice_rater"], month)
+        item = next((item for item in items if item["mine"] is None), None)
+        if item:
+            item["resource"] = resource["code"]
+        return jsonify(item=item, csrf_token=session["_csrf"])
+
+    @app.post("/api/v1/advice-ratings")
+    def api_rate_advice():
+        require_permission("advice_rating")
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict):
+            return jsonify(error="Ожидается объект JSON."), 400
+        stars = payload.get("stars")
+        if type(stars) is not int or not 0 <= stars <= 5:
+            return jsonify(error="Оценка должна быть целым числом от 0 до 5."), 400
+        try:
+            site_id, code, month, advice_code = advice_request(payload)
+        except InputError as exc:
+            return jsonify(error=str(exc)), 400
+        db = get_db()
+        rater_id = session["advice_rater"]
+        with mutation(db):
+            _, resource, _ = advice_target(site_id, code)
+            rid = resource["id"]
+            if not db.execute(
+                """SELECT 1 FROM advice_applications p JOIN alert_reviews a ON a.work_id=p.work_id
+                   WHERE a.site_id=? AND a.resource_id=? AND a.month=? AND p.advice_code=?""",
+                (site_id, rid, month, advice_code),
+            ).fetchone():
+                abort(404)
+            period = date.today().strftime("%Y-%m")
+            items = feedback_candidates(db, site_id, rid, rater_id, period)
+            item = next((item for item in items if item["month"] == month and item["advice_code"] == advice_code), None)
+            if item is None:
+                return jsonify(error="Оценка доступна после применения совета и подачи следующих показаний."), 409
+            key = site_id, rid, advice_code
+            db.execute(
+                """INSERT INTO advice_ratings(month,site_id,resource_id,advice_code,rater_id,stars,feedback_month)
+                   VALUES (?,?,?,?,?,?,?)
+                   ON CONFLICT(month, site_id, resource_id, advice_code, rater_id)
+                   DO UPDATE SET stars=excluded.stars,
+                                 feedback_month=COALESCE(advice_ratings.feedback_month,excluded.feedback_month)""",
+                (month, *key, rater_id, stars, item["feedback_month"]),
+            )
+            rating = advice_feedback(db, month, rater_id)[key]
+        return jsonify(rating=rating)
 
     @app.get("/api/v1/works")
     def api_works():
-        return jsonify(items=moments(site_scope()))
+        sites = site_scope()
+        items = moments(sites)
+        effects = work_effects(get_db(), sites, catalog("resource"), items, date.today(),
+                               review_thresholds=app.config["REVIEW_THRESHOLDS"])
+        for item in items:
+            item["effect"] = effects.get(item["id"])
+        return jsonify(items=items)
 
     @app.get("/api/openapi.json")
     def openapi():
@@ -690,8 +950,14 @@ def create_app(config=None):
         return jsonify(openapi="3.0.3", info={"title": "Энергоконтроль API", "version": "1.0.0"}, paths={
             "/api/v1/sites": {"get": {"summary": "Доступные по роли отделения", "responses": {"200": {"description": "Реестр"}}}},
             "/api/v1/analytics": {"get": {"summary": "Сводка и аномалии", "parameters": params,
-                                         "responses": {"200": {"description": "Расход в тысячных долях, рубли в копейках"}}}},
-            "/api/v1/works": {"get": {"summary": "Журнал работ", "responses": {"200": {"description": "Работы"}}}},
+                                         "responses": {"200": {"description": "Расход в тысячных долях, рубли в копейках. review_queue содержит открытые проверки, regional_alerts — сигналы по регионам."}}}},
+            "/api/v1/works": {"get": {"summary": "Журнал работ", "responses": {"200": {"description": "Работы и оценка изменения расхода в поле effect"}}}},
+            "/api/v1/advice-ratings": {"post": {"summary": "Сохранить оценку полезности совета",
+                                               "responses": {"200": {"description": "Личная оценка, среднее и количество голосов"}}}},
+            "/api/v1/advice-skips": {"post": {"summary": "Пропустить текущий совет",
+                                             "responses": {"200": {"description": "Следующий совет"}}}},
+            "/api/v1/advice-feedback": {"get": {"summary": "Найти совет для оценки после подачи показаний",
+                                               "responses": {"200": {"description": "Применённый совет или null"}}}},
         })
 
     return app

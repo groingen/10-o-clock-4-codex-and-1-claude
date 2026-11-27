@@ -3,13 +3,15 @@ import io
 import tempfile
 import unittest
 from contextlib import closing
+from datetime import date
 from pathlib import Path
+from statistics import median
 
 from openpyxl import Workbook, load_workbook
 
 from server.app import create_app
 from server.db import connect, init_db
-from server.metrics import cents, month_usage
+from server.metrics import cents, deviation, month_usage
 
 
 class EnergyAppTest(unittest.TestCase):
@@ -117,9 +119,51 @@ class EnergyAppTest(unittest.TestCase):
             self.assertEqual(self.client.get(route).status_code, 200, route)
         result = self.analytics("&compare=year")
         self.assertEqual((result["sites_count"], result["covered"], result["previous_month"]), (96, 94, "2025-10"))
-        self.assertTrue(any(x["site"]["id"] == 1 and x["resource"]["code"] == "electricity" for x in result["alerts"]))
+        signal = next(x for x in result["alerts"] if x["site"]["id"] == 1 and x["resource"]["code"] == "electricity")
         row = next(row for row in result["rows"] if row["site"]["id"] == 1)
         self.assertEqual(row["now"]["cents"], cents(row["now"]["usage"], row["now"]["rate"]))
+        self.assertEqual(row["expected"], {"usage": signal["baseline"], "based_on": signal["based_on"]})
+        detail = self.client.get("/sites/1?month=2026-10").get_data(as_text=True)
+        self.assertIn(signal["based_on"], detail)
+
+    def test_same_month_peers_set_expected_usage(self):
+        for resource in ("heat", "water"):
+            with self.subTest(resource=resource):
+                query = {"resource": resource, "month": "2025-10"}
+                response = self.client.get("/api/v1/analytics", query_string=query).json
+                north = next(row for row in response["rows"] if row["site"]["id"] == 1)
+                site = north["site"]
+                peers = [
+                    row for row in response["rows"]
+                    if row["site"]["id"] != site["id"] and row["site"]["region"] == site["region"]
+                    and row["site"]["type_id"] == site["type_id"]
+                ]
+                if resource == "water":
+                    intensities = [row["now"]["usage"] / row["now"]["visitors"] for row in peers]
+                    load = north["now"]["visitors"]
+                else:
+                    intensities = [row["now"]["usage"] / row["site"]["area"] for row in peers]
+                    load = site["area"]
+                    self.assertFalse(any(alert["resource"]["code"] == "heat" for alert in response["alerts"]))
+                self.assertEqual(north["expected"]["usage"], round(median(intensities) * load))
+                filtered = self.client.get("/api/v1/analytics", query_string={
+                    **query, "region": site["region"], "type": site["type_id"],
+                }).json
+                filtered_north = next(row for row in filtered["rows"] if row["site"]["id"] == site["id"])
+                self.assertEqual(filtered_north["expected"], north["expected"])
+
+    def test_yearly_water_baseline_without_access_to_peers(self):
+        self.post("/role", role="staff")
+        row = self.analytics("&resource=water&compare=year")["rows"][0]
+        previous = row["previous"]
+        self.assertEqual(row["expected"], {
+            "usage": round(previous["usage"] * row["now"]["visitors"] / previous["visitors"]),
+            "based_on": "тот же месяц прошлого года с поправкой на посещаемость",
+        })
+        early = self.client.get("/api/v1/analytics?resource=water&month=2025-10").json
+        self.assertIsNotNone(early["rows"][0]["now"]["usage"])
+        self.assertIsNone(early["rows"][0]["expected"])
+        self.assertEqual(early["alerts"], [])
 
     def test_new_regions_in_registry_and_analytics(self):
         for region, index, city in (("Санкт-Петербург", "196650", "Колпино"),
@@ -219,3 +263,104 @@ class EnergyAppTest(unittest.TestCase):
         self.assertEqual(len(self.client.get("/api/v1/sites").json["items"]), 16)
         self.assertEqual(self.post(f"/works/{job['id']}/state", state="planned").status_code, 404)
         self.assertEqual(self.post(edit_path, **(updated | {"site_id": "17"})).status_code, 404)
+
+    def test_deviation_boundaries_and_monetary_priority(self):
+        for actual, label in ((1049, "normal"), (1050, "small"), (1150, "watch"),
+                              (1200, "overuse"), (1299, "overuse"), (1300, "high")):
+            self.assertEqual(deviation(actual, 1000, "heat", None)["level"], label)
+        self.assertFalse(deviation(1200, 1000, "electricity", None)["requires_review"])
+        self.assertFalse(deviation(499, 0, "water", None)["requires_review"])
+        self.assertTrue(deviation(500, 0, "water", None)["requires_review"])
+        self.assertIsNone(deviation(500, 0, "water", None)["percent"])
+        queue = self.analytics()["review_queue"]
+        self.assertEqual(len(queue), 8)
+        self.assertEqual([item["cents"] for item in queue], sorted((item["cents"] for item in queue), reverse=True))
+        self.assertGreater(max(item["percent"] for item in queue), queue[0]["percent"])
+
+    def test_review_from_signal_records_result_and_leaves_queue(self):
+        queue = self.analytics()["review_queue"]
+        signal = next(a for a in queue if a["site"]["id"] == 26 and a["resource"]["code"] == "water")
+        self.assertIn("в закрытом отделении", signal["checks"][0]["title"])
+        page = "/works/new?site=26&alert_month=2026-10&alert_resource=water"
+        self.assertIn(signal["checks"][0]["title"], self.client.get(page).get_data(as_text=True))
+        fields = dict(site_id="26", type_id="11", title="Проверка водомера", due="2026-11-27")
+        self.assertEqual(self.post(page, **fields).status_code, 303)
+        job = next(r for r in self.client.get("/api/v1/works").json["items"] if r["alert_month"] == "2026-10")
+        edit = f"/works/{job['id']}/edit"
+        self.assertEqual(self.post(page, **fields).location, edit)
+        self.post(edit, **(fields | {"site_id": "1"}))
+        self.post(f"/works/{job['id']}/state", state="done")
+        linked = next(a for a in self.analytics()["review_queue"] if a["review"])
+        self.assertEqual(linked["review"]["state"], "planned")
+        self.assertEqual(linked["site"]["id"], 26)
+        closed = self.post(f"/works/{job['id']}/state", state="done",
+                           confirmed_cause="Течь сливного бачка", action_taken="Заменили уплотнение")
+        self.assertEqual(closed.status_code, 303)
+        result = self.analytics()
+        self.assertFalse(any(a["review"] for a in result["review_queue"]))
+        review = next(a["review"] for a in result["alerts"] if a["review"])
+        self.assertEqual((review["confirmed_cause"], review["action_taken"]), ("Течь сливного бачка", "Заменили уплотнение"))
+        stored = next(r for r in self.client.get("/api/v1/works").json["items"] if r["id"] == job["id"])
+        self.assertEqual((stored["state"], stored["action_taken"]), ("done", "Заменили уплотнение"))
+
+    def test_opening_reading_before_month_end_and_partial_baseline(self):
+        self.post("/role", role="admin")
+        created = self.post("/sites/new", code="NEW", name="Новое отделение", region="Москва", city="Москва",
+                            address="Новая улица", area="100", floors="1", hours="09:00–18:00",
+                            responsible="Проверка", type_id="5")
+        self.assertEqual(created.status_code, 303)
+        book = Workbook()
+        book.active.append(["site_code", "resource", "month", "value", "start_date", "start_value"])
+        book.active.append(["NEW", "electricity", "2026-10", None, date(2026, 10, 16), 120])
+        stream = io.BytesIO()
+        book.save(stream)
+        stream.seek(0)
+        response = self.post("/readings", action="import", file=(stream, "opening.xlsx"))
+        self.assertEqual(response.status_code, 303)
+        report = self.analytics()
+        row = next(r for r in report["rows"] if r["site"]["code"] == "NEW")
+        self.assertIsNone(row["now"]["usage"])
+        self.assertEqual(row["now"]["start_date"], "2026-10-16")
+        peers = [r for r in report["rows"] if r["site"]["region"] == "Москва"
+                 and r["site"]["type_id"] == 5 and r["site"]["code"] != "NEW" and r["now"]["usage"] is not None]
+        monthly = median(r["now"]["usage"] / r["site"]["area"] * 100 for r in peers)
+        response = self.post("/readings", site_code="NEW", resource="electricity", month="2026-10", value="128")
+        self.assertEqual(response.status_code, 303)
+        row = next(r for r in self.analytics()["rows"] if r["site"]["code"] == "NEW")
+        self.assertEqual(row["now"]["usage"], 8000)
+        self.assertEqual(row["now"]["observed_days"], 16)
+        self.assertEqual(row["expected"]["usage"], round(monthly * 16 / 31))
+
+    def test_disputed_baseline_uses_working_days_and_heating_degree_days(self):
+        with closing(connect(self.db)) as db, db:
+            for n in range(5):
+                db.execute(
+                    """INSERT INTO sites(code,name,region,city,address,area,floors,hours,responsible,type_id)
+                       VALUES (?,?,'Контрольный регион','Город','Улица',100,1,'09:00–18:00','Проверка',5)""",
+                    (f"QA-{n}", f"Отделение {n}"),
+                )
+        rows = [
+            ("QA-0", "electricity", "2024-09", 0, "", ""), ("QA-0", "electricity", "2024-10", 800, 16, ""),
+            ("QA-0", "electricity", "2025-09", 2000, "", ""), ("QA-0", "electricity", "2025-10", 2900, 18, ""),
+            ("QA-0", "electricity", "2026-09", 4000, "", ""), ("QA-0", "electricity", "2026-10", 5300, 24, ""),
+            ("QA-0", "heat", "2024-09", 0, "", ""), ("QA-0", "heat", "2024-10", 4, "", 200),
+            ("QA-0", "heat", "2025-09", 10, "", ""), ("QA-0", "heat", "2025-10", 15, "", 250),
+            ("QA-0", "heat", "2026-09", 20, "", ""), ("QA-0", "heat", "2026-10", 26, "", 300),
+        ]
+        for n in range(1, 5):
+            rows.extend(((f"QA-{n}", "electricity", "2026-09", 0, "", ""),
+                         (f"QA-{n}", "electricity", "2026-10", 1000, "", "")))
+        stream = io.StringIO()
+        writer = csv.writer(stream)
+        writer.writerow(("site_code", "resource", "month", "value", "working_days", "heating_degree_days"))
+        writer.writerows(rows)
+        response = self.post("/readings", action="import", file=(io.BytesIO(stream.getvalue().encode()), "conditions.csv"))
+        self.assertEqual(response.status_code, 303)
+        electric = self.analytics()
+        site = next(r for r in electric["rows"] if r["site"]["code"] == "QA-0")
+        self.assertTrue(site["historical_dispute"])
+        self.assertEqual(site["expected"]["usage"], 1_200_000)
+        self.assertEqual([p["month"] for p in site["historical"]["periods"]], ["2025-10", "2024-10"])
+        self.assertFalse(site["deviation"]["requires_review"])
+        heating = next(r for r in self.analytics("&resource=heat")["rows"] if r["site"]["code"] == "QA-0")
+        self.assertEqual((heating["expected"]["usage"], heating["deviation"]["percent"]), (6000, 0))

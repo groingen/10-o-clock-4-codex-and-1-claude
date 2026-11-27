@@ -71,6 +71,9 @@ def init_db(path, with_demo=True):
         conn.execute("PRAGMA journal_mode=WAL")
         conn.executescript((ROOT / "server/schema.sql").read_text(encoding="utf-8"))
         with mutation(conn):
+            rating_columns = {column["name"] for column in conn.execute("PRAGMA table_info(advice_ratings)")}
+            if "feedback_month" not in rating_columns:
+                conn.execute("ALTER TABLE advice_ratings ADD COLUMN feedback_month TEXT")
             if not conn.execute("SELECT 1 FROM catalog LIMIT 1").fetchone():
                 items = [
                     *(("resource", *resource) for resource in BASE_RESOURCES),

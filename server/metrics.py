@@ -1,9 +1,23 @@
-from collections import defaultdict
+from calendar import monthrange
+from collections import Counter, defaultdict
+from datetime import date
 from statistics import median
 
+from .conditions import calendar_days, heating_degree_days
 from .db import shift_month
 
 THRESHOLD = 0.20
+MIN_PEERS = 4
+AREA_RESOURCES = {"electricity", "heat", "gas"}
+# Values are stored in thousandths of the resource unit.
+MIN_EXCESS = {"electricity": 50_000, "heat": 100, "water": 500, "gas": 5_000}
+LEVELS = (
+    (30, "high", "Высокий перерасход"),
+    (20, "overuse", "Перерасход"),
+    (15, "watch", "Наблюдение"),
+    (5, "small", "Небольшое отклонение"),
+    (float("-inf"), "normal", "В пределах ожидаемых колебаний"),
+)
 TIPS = {
     "electricity": ("Проверить график освещения и вентиляции", "Сверьте режим оборудования с часами работы. Проверьте потребление после закрытия."),
     "heat": ("Проверить настройки теплового узла", "Сравните температуру подачи и режим отопления с похожими объектами."),
@@ -12,12 +26,15 @@ TIPS = {
 }
 
 
-def month_usage(current, previous):
-    if current is None or previous is None:
+def month_usage(current, previous, opening_value=None):
+    if current is None:
+        return None
+    previous_value = previous["value"] if previous is not None else opening_value
+    if previous_value is None:
         return None
     if current["previous_final"] is not None:
-        return current["previous_final"] - previous["value"] + current["value"]
-    return current["value"] - previous["value"]
+        return current["previous_final"] - previous_value + current["value"]
+    return current["value"] - previous_value
 
 
 def cents(milli_units, rate):
@@ -28,18 +45,122 @@ def comparison_month(month, mode):
     return shift_month(month, -12 if mode == "year" else -1)
 
 
-def summary(db, sites, resources, month, resource_id, mode="month"):
-    ids = {site["id"] for site in sites}
-    start = shift_month(month, -13)
+def benchmark_load(site, resource_code, reading):
+    if resource_code == "water":
+        return reading["visitors"]
+    if resource_code in AREA_RESOURCES:
+        return site["area"]
+    return None
+
+
+def usage_adjustment(code, current, reference):
+    if code == "water" and current["visitors"] and reference["visitors"]:
+        return current["visitors"] / reference["visitors"], "посещаемость"
+    if code == "heat" and current["heating_degree_days"] and reference["heating_degree_days"]:
+        return current["heating_degree_days"] / reference["heating_degree_days"], "градусо-сутки отопления"
+    if code != "heat" and current["working_days"] and reference["working_days"]:
+        return current["working_days"] / reference["working_days"], "рабочие дни"
+    if current["coverage"] < 1 or reference["coverage"] < 1:
+        return current["coverage"] / reference["coverage"], "доля месяца с показаниями"
+    return 1, None
+
+
+def deviation(actual, baseline, code, rate, *, threshold=THRESHOLD):
+    if actual is None or baseline is None:
+        return None
+    excess = actual - baseline
+    minimum = MIN_EXCESS.get(code, 1)
+    percent = excess / baseline * 100 if baseline > 0 else None
+    if percent is None:
+        level_value = 30 if excess >= minimum else 5 if excess > 0 else 0
+    else:
+        level_value = percent
+    _, level, label = next(entry for entry in LEVELS if level_value >= entry[0])
+    return {
+        "level": level, "level_label": "Ниже ожидаемого" if excess < 0 else label,
+        "percent": percent, "excess": excess,
+        "cents": cents(max(0, excess), rate) if rate is not None else None,
+        "minimum_excess": minimum,
+        "threshold_percent": round(threshold * 100, 3),
+        "requires_review": excess >= minimum and (percent is None or excess >= baseline * threshold),
+    }
+
+
+def diagnostic_checks(code, current, comparison, historical_dispute):
+    checks = []
+    if current["meter_replaced"]:
+        checks.append({"code": "meter_replacement", "title": "Сверить замену счётчика",
+                       "detail": "В этом месяце зарегистрирована замена. Сверьте итоговое показание старого прибора и запись по новому."})
+    if code == "water" and current["visitors"] and comparison["visitors"]:
+        if abs(current["visitors"] - comparison["visitors"]) <= comparison["visitors"] * 0.10:
+            checks.append({"code": "water_after_hours", "title": "Проверить расход воды в закрытом отделении",
+                           "detail": "Посещаемость за сопоставимый месяц изменилась не более чем на 10%. Сравните показания при закрытии и перед открытием."})
+    if code == "heat" and current["heating_degree_days"] is not None:
+        checks.append({"code": "heating_controls", "title": "Проверить режим теплового узла",
+                       "detail": "Сверьте температуру в помещениях и настройки автоматики с графиком работы отделения."})
+    if historical_dispute:
+        checks.append({"code": "compare_history", "title": "Сверить условия с прошлыми годами",
+                       "detail": "Сравнение с аналогами и историей расходится или близко к порогу. Уточните график работы и условия сопоставимых месяцев."})
+    if not checks:
+        title, detail = TIPS.get(code, ("Проверить потребление ресурса", "Сверьте показания и режим эксплуатации с предыдущими периодами."))
+        checks.append({"code": "resource_check", "title": title, "detail": detail})
+    if not current["meter_replaced"]:
+        checks.append({"code": "verify_reading", "title": "Сверить показание с первичным документом",
+                       "detail": "Сравните запись с фотографией счётчика или журналом снятия показаний. Проверьте месяц и единицы измерения."})
+    return checks
+
+
+def summary(db, sites, resources, month, resource_id, mode="month", *, peer_sites=None, review_thresholds=None):
+    review_thresholds = review_thresholds or {}
+    benchmark_sites = {site["id"]: site for site in sites}
+    groups = {(site["region"], site["type_id"]) for site in sites}
+    for peer in peer_sites or ():
+        if (peer["region"], peer["type_id"]) in groups:
+            benchmark_sites[peer["id"]] = peer
+    year_month = shift_month(month, -12)
+    start = shift_month(year_month, -1)
+    month_range = "month <= ? AND (month >= ? OR substr(month, 6, 2) IN (?, ?))"
+    month_params = (month, start, month[5:7], shift_month(month, -1)[5:7])
     readings = {
         (r["site_id"], r["resource_id"], r["month"]): r
-        for r in db.execute("SELECT * FROM readings WHERE month BETWEEN ? AND ?", (start, month))
-        if r["site_id"] in ids
+        for r in db.execute(f"SELECT * FROM readings WHERE {month_range}", month_params)
+        if r["site_id"] in benchmark_sites
     }
     traffic = {
         (r["site_id"], r["month"]): r["visitors"]
-        for r in db.execute("SELECT * FROM attendance WHERE month BETWEEN ? AND ?", (start, month))
-        if r["site_id"] in ids
+        for r in db.execute(f"SELECT * FROM attendance WHERE {month_range}", month_params)
+        if r["site_id"] in benchmark_sites
+    }
+    conditions = {
+        (r["site_id"], r["month"]): r
+        for r in db.execute(f"SELECT * FROM monthly_conditions WHERE {month_range}", month_params)
+        if r["site_id"] in benchmark_sites
+    }
+    locations = {(site["region"], site["city"]) for site in benchmark_sites.values()}
+    weather = defaultdict(dict)
+    for row in db.execute(
+        f"""SELECT * FROM (SELECT *, substr(day,1,7) AS month FROM daily_weather) WHERE {month_range}""",
+        month_params,
+    ):
+        region, city, key = row["region"], row["city"], row["month"]
+        if (region, city) in locations:
+            weather[region, city, key][int(row["day"][-2:])] = row["heating_degree_days"]
+    openings = {
+        (r["site_id"], r["resource_id"], r["month"]): r
+        for r in db.execute(f"SELECT * FROM opening_readings WHERE {month_range}", month_params)
+        if r["site_id"] in benchmark_sites
+    }
+    history_months = defaultdict(list)
+    for sid, rid, key in readings:
+        if key < month and key[5:7] == month[5:7]:
+            history_months[sid, rid].append(key)
+    reviews = {
+        (r["site_id"], r["resource_id"]): dict(r)
+        for r in db.execute(
+            """SELECT a.*, w.state, w.due FROM alert_reviews a JOIN works w ON w.id=a.work_id
+               WHERE a.month=?""", (month,)
+        )
+        if r["site_id"] in benchmark_sites
     }
     rates = defaultdict(list)
     for r in db.execute("SELECT * FROM tariffs WHERE start_month<=? ORDER BY start_month DESC", (month,)):
@@ -49,58 +170,184 @@ def summary(db, sites, resources, month, resource_id, mode="month"):
         sid = site["id"]
         current = readings.get((sid, rid, key))
         previous = readings.get((sid, rid, shift_month(key, -1)))
-        quantity = month_usage(current, previous)
+        opening = openings.get((sid, rid, key)) if previous is None else None
+        quantity = month_usage(current, previous, opening["value"] if opening else None)
         rate = next((v for k, v in rates[site["region"], rid] if k <= key), None)
-        visitors = traffic.get((sid, key))
+        context = conditions.get((sid, key))
+        days = monthrange(int(key[:4]), int(key[5:7]))[1]
+        recorded_on = opening["recorded_on"] if opening else None
+        first_day = date.fromisoformat(recorded_on).day if opening else 1
+        observed_days = days - first_day + 1
+        manual_days = context["working_days"] if context else None
+        manual_heat = context["heating_degree_days"] if context else None
+        working_days = manual_days if manual_days is not None else calendar_days(site["hours"], key, first_day)
+        degree_days = manual_heat / 10 if manual_heat is not None else heating_degree_days(
+            weather.get((site["region"], site["city"], key), {}), first_day, days,
+        )
         return {
             "usage": quantity,
             "cents": cents(quantity, rate) if quantity is not None and rate is not None else None,
             "rate": rate,
-            "visitors": visitors,
+            "visitors": traffic.get((sid, key)),
             "value": current["value"] if current is not None else None,
+            "start_date": recorded_on,
+            "observed_days": observed_days if quantity is not None else None,
+            "coverage": observed_days / days,
+            "working_days": working_days,
+            "working_days_source": "recorded" if manual_days is not None else "calendar" if working_days is not None else None,
+            "heating_degree_days": degree_days,
+            "heating_degree_days_source": "recorded" if manual_heat is not None else "open-meteo" if degree_days is not None else None,
+            "meter_replaced": current is not None and current["previous_final"] is not None,
         }
+
+    current_readings = {}
+    peer_intensities = defaultdict(dict)
+    for site in benchmark_sites.values():
+        for resource in resources:
+            rid = resource["id"]
+            reading = evaluate(site, rid, month)
+            current_readings[site["id"], rid] = reading
+            load = benchmark_load(site, resource["code"], reading)
+            if reading["usage"] is not None and load:
+                peer_intensities[site["region"], site["type_id"], rid][site["id"]] = (reading["usage"] / load, reading)
+
+    def peer_baseline(site, resource, current):
+        rid, code = resource["id"], resource["code"]
+        load = benchmark_load(site, code, current)
+        if not load:
+            return None
+        group = peer_intensities[site["region"], site["type_id"], rid]
+        estimates, adjustments = [], set()
+        for sid, (intensity, reference) in group.items():
+            if sid == site["id"]:
+                continue
+            factor, adjustment = (1, None) if code == "water" else usage_adjustment(code, current, reference)
+            estimates.append(intensity * load * factor)
+            if adjustment:
+                adjustments.add(adjustment)
+        if len(estimates) < MIN_PEERS:
+            return None
+        unit = "на посетителя" if code == "water" else "на м²"
+        basis = f"медиана расхода {unit} у {len(estimates)} похожих отделений за тот же месяц"
+        if adjustments:
+            basis += " с учётом условий периода"
+        return {"usage": round(median(estimates)), "based_on": basis}
+
+    def historical_baseline(site, resource, current):
+        rid, code = resource["id"], resource["code"]
+        periods = []
+        for key in sorted(history_months[site["id"], rid], reverse=True):
+            reference = evaluate(site, rid, key)
+            if reference["usage"] is None:
+                continue
+            factor, adjustment = usage_adjustment(code, current, reference)
+            periods.append({
+                "month": key, "usage": round(reference["usage"] * factor),
+                "adjustment": adjustment, "full_month": reference["coverage"] == 1,
+            })
+        if not periods:
+            return None
+        if len(periods) == 1:
+            basis = "тот же месяц прошлого года" if periods[0]["month"] == year_month else f"тот же месяц ({periods[0]['month']})"
+        else:
+            basis = f"медиана расхода за тот же месяц по {len(periods)} годам"
+        if any(period["adjustment"] for period in periods):
+            if all(period["adjustment"] == "посещаемость" for period in periods):
+                basis += " с поправкой на посещаемость"
+            else:
+                basis += " с учётом условий периода"
+        return {"usage": round(median(period["usage"] for period in periods)), "based_on": basis, "periods": periods}
 
     previous_month = comparison_month(month, mode)
     rows, alerts = [], []
+    regional_pairs = defaultdict(list)
     for site in sites:
-        current = evaluate(site, resource_id, month)
+        current = current_readings[site["id"], resource_id]
         previous = evaluate(site, resource_id, previous_month)
         quantity = current["usage"]
         base = previous["usage"]
-        rows.append({
+        row = {
             "site": dict(site),
             "now": current,
             "previous": previous,
             "change": ((quantity - base) / base * 100) if quantity is not None and base else None,
             "per_area": quantity / 1000 / site["area"] if quantity is not None else None,
             "per_visitor": quantity / 1000 / current["visitors"] if quantity is not None and current["visitors"] else None,
-        })
+            "expected": None,
+            "deviation": None,
+            "historical": None,
+            "historical_dispute": False,
+        }
+        rows.append(row)
         for res in resources:
-            new = current if res["id"] == resource_id else evaluate(site, res["id"], month)
-            histori = evaluate(site, res["id"], shift_month(month, -12))["usage"]
-            if histori is not None:
-                baseline = histori
-                based_on = "тот же месяц прошлого года"
-            else:
-                recent = [evaluate(site, res["id"], shift_month(month, -i))["usage"] for i in (1, 2, 3)]
-                available = [q for q in recent if q is not None]
-                if len(available) < 2:
-                    continue
-                baseline = round(median(available))
-                based_on = "медиана последних месяцев"
+            rid, code = res["id"], res["code"]
+            threshold = review_thresholds.get(code, THRESHOLD)
+            new = current_readings[site["id"], rid]
             actual = new["usage"]
-            if actual is None or baseline <= 0 or actual - baseline < max(1, round(baseline * THRESHOLD)):
+            expected = peer_baseline(site, res, new)
+            historical = historical_baseline(site, res, new)
+            if historical and actual is not None and new["coverage"] == 1:
+                history = [period["usage"] for period in historical["periods"] if period["full_month"]]
+                if history:
+                    regional_pairs[site["region"], rid].append((actual, round(median(history)), new["rate"]))
+            disputed = False
+            if historical:
+                if expected is None:
+                    expected = {"usage": historical["usage"], "based_on": historical["based_on"]}
+                elif actual is not None:
+                    peer_result = deviation(actual, expected["usage"], code, new["rate"], threshold=threshold)
+                    year_result = deviation(actual, historical["usage"], code, new["rate"], threshold=threshold)
+                    percent = peer_result["percent"]
+                    disputed = (
+                        peer_result["requires_review"] != year_result["requires_review"]
+                        or (percent is not None and threshold * 100 - 5 <= percent < threshold * 100 + 5)
+                    )
+                    if disputed and len(historical["periods"]) >= 2 and historical["usage"] > expected["usage"]:
+                        expected = {"usage": historical["usage"], "based_on": historical["based_on"]}
+            result = deviation(actual, expected["usage"] if expected else None, code, new["rate"], threshold=threshold)
+            if rid == resource_id:
+                row.update(expected=expected, deviation=result, historical=historical, historical_dispute=disputed)
+            if result is None or not result["requires_review"]:
                 continue
-            title, detail = TIPS.get(res["code"], ("Проверить потребление ресурса", "Сверьте показания и режим эксплуатации с предыдущими периодами."))
-            excess = actual - baseline
+            reference_month = historical["periods"][0]["month"] if historical else shift_month(month, -1)
+            checks = diagnostic_checks(code, new, evaluate(site, rid, reference_month), disputed)
             alerts.append({
-                "site": dict(site), "resource": dict(res), "actual": actual, "baseline": baseline,
-                "excess": excess, "percent": (actual - baseline) / baseline * 100,
-                "cents": cents(excess, new["rate"]) if new["rate"] is not None else None,
-                "rate": new["rate"], "based_on": based_on, "title": title, "detail": detail,
+                "site": dict(site), "resource": dict(res), "month": month, "actual": actual,
+                "baseline": expected["usage"], "rate": new["rate"], "based_on": expected["based_on"],
+                "historical": historical, "historical_dispute": disputed, "checks": checks,
+                "review": reviews.get((site["id"], rid)), **result,
+                "title": checks[0]["title"], "detail": checks[0]["detail"],
             })
     rows.sort(key=lambda x: (x["now"]["usage"] is None, -(x["now"]["usage"] or 0), x["site"]["code"]))
-    alerts.sort(key=lambda x: (-x["percent"], x["site"]["code"], x["resource"]["id"]))
+    alerts.sort(key=lambda signal: (
+        signal["cents"] is None, -(signal["cents"] or 0), -(signal["percent"] or 0),
+        signal["site"]["code"], signal["resource"]["id"],
+    ))
+    regional_alerts = []
+    region_counts = Counter(site["region"] for site in sites)
+    resource_by_id = {resource["id"]: resource for resource in resources}
+    for (region, rid), pairs in regional_pairs.items():
+        if len(pairs) < MIN_PEERS or len(pairs) * 2 < region_counts[region]:
+            continue
+        resource = resource_by_id[rid]
+        code = resource["code"]
+        above = sum(deviation(actual, baseline, code, rate)["requires_review"] for actual, baseline, rate in pairs)
+        if above * 2 <= len(pairs):
+            continue
+        actual = sum(pair[0] for pair in pairs)
+        baseline = sum(pair[1] for pair in pairs)
+        result = deviation(actual, baseline, code, pairs[0][2])
+        if result["requires_review"]:
+            regional_alerts.append({
+                "region": region, "resource": dict(resource), "month": month,
+                "actual": actual, "baseline": baseline, "comparable_sites": len(pairs),
+                "sites_above_threshold": above, "sites_in_scope": region_counts[region],
+                "detail": "Проверьте общие условия работы или изменение учёта по региону.", **result,
+            })
+    regional_alerts.sort(key=lambda signal: (
+        signal["cents"] is None, -(signal["cents"] or 0), -(signal["percent"] or 0),
+        signal["region"], signal["resource"]["id"],
+    ))
     totals = []
     for offset in range(5, -1, -1):
         key = shift_month(month, -offset)
@@ -113,10 +360,61 @@ def summary(db, sites, resources, month, resource_id, mode="month"):
     priced = [r["now"]["cents"] for r in available_rows if r["now"]["cents"] is not None]
     return {
         "month": month, "previous_month": previous_month, "mode": mode,
-        "rows": rows, "alerts": alerts, "series": totals,
+        "rows": rows, "alerts": alerts, "series": totals, "regional_alerts": regional_alerts,
+        "review_queue": [signal for signal in alerts if not signal["review"] or signal["review"]["state"] != "done"],
         "sites_count": len(sites), "covered": len(available_rows), "priced": len(priced),
         "total_cost": sum(priced) if priced else None,
         "total_usage": sum(r["now"]["usage"] for r in available_rows) if available_rows else None,
         "change": ((comparable_usage - past_sum) / past_sum * 100) if past_sum else None,
         "comparable_count": len(comparable),
     }
+
+
+def work_effects(db, sites, resources, works, today, *, review_thresholds=None):
+    closed = [work for work in works if work["alert_month"] and work["state"] == "done" and work["finished"]]
+    if not closed:
+        return {}
+    site_by_id = {site["id"]: site for site in sites}
+    resources_by_id = {resource["id"]: resource for resource in resources}
+    reading_months = defaultdict(list)
+    pairs = {(work["site_id"], work["alert_resource_id"]) for work in closed}
+    earliest = min(max(work["alert_month"], work["finished"][:7]) for work in closed)
+    for row in db.execute(
+        "SELECT site_id,resource_id,month FROM readings WHERE month>? AND month<? ORDER BY month",
+        (earliest, today.strftime("%Y-%m")),
+    ):
+        pair = row["site_id"], row["resource_id"]
+        if pair in pairs:
+            reading_months[pair].append(row["month"])
+
+    effects = {}
+    for work in closed:
+        sid, rid = work["site_id"], work["alert_resource_id"]
+        site, resource = site_by_id[sid], resources_by_id[rid]
+        start = work["alert_month"]
+        before = summary(db, [site], [resource], start, rid, peer_sites=sites, review_thresholds=review_thresholds)["rows"][0]
+        if before["deviation"] is None or not before["expected"]["usage"]:
+            effects[work["id"]] = {"status": "insufficient_baseline", "before_month": start}
+            continue
+        cutoff = max(start, work["finished"][:7])
+        effects[work["id"]] = {"status": "awaiting_reading", "before_month": start}
+        for month in reading_months[sid, rid]:
+            if month <= cutoff:
+                continue
+            after = summary(db, [site], [resource], month, rid, peer_sites=sites, review_thresholds=review_thresholds)["rows"][0]
+            if after["deviation"] is None or not after["expected"]["usage"] or after["now"]["coverage"] < 1:
+                continue
+            before_ratio = before["now"]["usage"] / before["expected"]["usage"]
+            comparable_before = round(before_ratio * after["expected"]["usage"])
+            reduction = comparable_before - after["now"]["usage"]
+            rate = after["now"]["rate"]
+            effects[work["id"]] = {
+                "status": "ready", "before_month": start, "after_month": month,
+                "resource": resource["code"], "before_usage": before["now"]["usage"],
+                "before_expected": before["expected"]["usage"], "after_usage": after["now"]["usage"],
+                "after_expected": after["expected"]["usage"], "comparable_before": comparable_before,
+                "estimated_reduction": reduction,
+                "estimated_reduction_cents": cents(reduction, rate) if rate is not None else None,
+            }
+            break
+    return effects
