@@ -1,6 +1,7 @@
 from calendar import monthrange
 from collections import Counter, defaultdict
 from datetime import date
+from functools import cache
 from statistics import median
 
 from .conditions import calendar_days, heating_degree_days
@@ -110,64 +111,52 @@ def diagnostic_checks(code, current, comparison, historical_dispute):
     return checks
 
 
-def summary(db, sites, resources, month, resource_id, mode="month", *, peer_sites=None, review_thresholds=None):
-    review_thresholds = review_thresholds or {}
-    benchmark_sites = {site["id"]: site for site in sites}
-    groups = {(site["region"], site["type_id"]) for site in sites}
-    for peer in peer_sites or ():
-        if (peer["region"], peer["type_id"]) in groups:
-            benchmark_sites[peer["id"]] = peer
-    year_month = shift_month(month, -12)
-    start = shift_month(year_month, -1)
-    month_range = "month <= ? AND (month >= ? OR substr(month, 6, 2) IN (?, ?))"
-    month_params = (month, start, month[5:7], shift_month(month, -1)[5:7])
+def measurement_reader(db, sites, month):
+    by_id = {site["id"]: site for site in sites}
+    month_params = (month,)
     readings = {
         (r["site_id"], r["resource_id"], r["month"]): r
-        for r in db.execute(f"SELECT * FROM readings WHERE {month_range}", month_params)
-        if r["site_id"] in benchmark_sites
+        for r in db.execute("SELECT * FROM readings WHERE month<=?", month_params)
+        if r["site_id"] in by_id
     }
     traffic = {
         (r["site_id"], r["month"]): r["visitors"]
-        for r in db.execute(f"SELECT * FROM attendance WHERE {month_range}", month_params)
-        if r["site_id"] in benchmark_sites
+        for r in db.execute("SELECT * FROM attendance WHERE month<=?", month_params)
+        if r["site_id"] in by_id
     }
     conditions = {
         (r["site_id"], r["month"]): r
-        for r in db.execute(f"SELECT * FROM monthly_conditions WHERE {month_range}", month_params)
-        if r["site_id"] in benchmark_sites
+        for r in db.execute("SELECT * FROM monthly_conditions WHERE month<=?", month_params)
+        if r["site_id"] in by_id
     }
-    locations = {(site["region"], site["city"]) for site in benchmark_sites.values()}
+    locations = {(site["region"], site["city"]) for site in by_id.values()}
     weather = defaultdict(dict)
     for row in db.execute(
-        f"""SELECT * FROM (SELECT *, substr(day,1,7) AS month FROM daily_weather) WHERE {month_range}""",
-        month_params,
+        "SELECT *, substr(day,1,7) AS month FROM daily_weather WHERE day<=?",
+        (month + "-31",),
     ):
         region, city, key = row["region"], row["city"], row["month"]
         if (region, city) in locations:
             weather[region, city, key][int(row["day"][-2:])] = row["heating_degree_days"]
     openings = {
         (r["site_id"], r["resource_id"], r["month"]): r
-        for r in db.execute(f"SELECT * FROM opening_readings WHERE {month_range}", month_params)
-        if r["site_id"] in benchmark_sites
+        for r in db.execute("SELECT * FROM opening_readings WHERE month<=?", month_params)
+        if r["site_id"] in by_id
     }
     history_months = defaultdict(list)
     for sid, rid, key in readings:
-        if key < month and key[5:7] == month[5:7]:
-            history_months[sid, rid].append(key)
-    reviews = {
-        (r["site_id"], r["resource_id"]): dict(r)
-        for r in db.execute(
-            """SELECT a.*, w.state, w.due FROM alert_reviews a JOIN works w ON w.id=a.work_id
-               WHERE a.month=?""", (month,)
-        )
-        if r["site_id"] in benchmark_sites
-    }
+        history_months[sid, rid, key[5:7]].append(key)
+    for months in history_months.values():
+        months.sort(reverse=True)
     rates = defaultdict(list)
     for r in db.execute("SELECT * FROM tariffs WHERE start_month<=? ORDER BY start_month DESC", (month,)):
         rates[r["region"], r["resource_id"]].append((r["start_month"], r["rate"]))
 
-    def evaluate(site, rid, key):
-        sid = site["id"]
+    planned_days = cache(calendar_days)
+
+    @cache
+    def evaluate(sid, rid, key):
+        site = by_id[sid]
         current = readings.get((sid, rid, key))
         previous = readings.get((sid, rid, shift_month(key, -1)))
         opening = openings.get((sid, rid, key)) if previous is None else None
@@ -180,7 +169,7 @@ def summary(db, sites, resources, month, resource_id, mode="month", *, peer_site
         observed_days = days - first_day + 1
         manual_days = context["working_days"] if context else None
         manual_heat = context["heating_degree_days"] if context else None
-        working_days = manual_days if manual_days is not None else calendar_days(site["hours"], key, first_day)
+        working_days = manual_days if manual_days is not None else planned_days(site["hours"], key, first_day)
         degree_days = manual_heat / 10 if manual_heat is not None else heating_degree_days(
             weather.get((site["region"], site["city"], key), {}), first_day, days,
         )
@@ -199,13 +188,34 @@ def summary(db, sites, resources, month, resource_id, mode="month", *, peer_site
             "heating_degree_days_source": "recorded" if manual_heat is not None else "open-meteo" if degree_days is not None else None,
             "meter_replaced": current is not None and current["previous_final"] is not None,
         }
+    return evaluate, history_months
+
+
+def summary(db, sites, resources, month, resource_id, mode="month", *, peer_sites=None, review_thresholds=None,
+            measurements=None, include_resources=False):
+    review_thresholds = review_thresholds or {}
+    benchmark_sites = {site["id"]: site for site in sites}
+    groups = {(site["region"], site["type_id"]) for site in sites}
+    for peer in peer_sites or ():
+        if (peer["region"], peer["type_id"]) in groups:
+            benchmark_sites[peer["id"]] = peer
+    evaluate, history_months = measurements or measurement_reader(db, benchmark_sites.values(), month)
+    year_month = shift_month(month, -12)
+    reviews = {
+        (r["site_id"], r["resource_id"]): dict(r)
+        for r in db.execute(
+            """SELECT a.*, w.state, w.due FROM alert_reviews a JOIN works w ON w.id=a.work_id
+               WHERE a.month=?""", (month,)
+        )
+        if r["site_id"] in benchmark_sites
+    }
 
     current_readings = {}
     peer_intensities = defaultdict(dict)
     for site in benchmark_sites.values():
         for resource in resources:
             rid = resource["id"]
-            reading = evaluate(site, rid, month)
+            reading = evaluate(site["id"], rid, month)
             current_readings[site["id"], rid] = reading
             load = benchmark_load(site, resource["code"], reading)
             if reading["usage"] is not None and load:
@@ -236,8 +246,10 @@ def summary(db, sites, resources, month, resource_id, mode="month", *, peer_site
     def historical_baseline(site, resource, current):
         rid, code = resource["id"], resource["code"]
         periods = []
-        for key in sorted(history_months[site["id"], rid], reverse=True):
-            reference = evaluate(site, rid, key)
+        for key in history_months[site["id"], rid, month[5:7]]:
+            if key >= month:
+                continue
+            reference = evaluate(site["id"], rid, key)
             if reference["usage"] is None:
                 continue
             factor, adjustment = usage_adjustment(code, current, reference)
@@ -260,10 +272,11 @@ def summary(db, sites, resources, month, resource_id, mode="month", *, peer_site
 
     previous_month = comparison_month(month, mode)
     rows, alerts = [], []
+    by_resource = defaultdict(list)
     regional_pairs = defaultdict(list)
     for site in sites:
         current = current_readings[site["id"], resource_id]
-        previous = evaluate(site, resource_id, previous_month)
+        previous = evaluate(site["id"], resource_id, previous_month)
         quantity = current["usage"]
         base = previous["usage"]
         row = {
@@ -307,10 +320,12 @@ def summary(db, sites, resources, month, resource_id, mode="month", *, peer_site
             result = deviation(actual, expected["usage"] if expected else None, code, new["rate"], threshold=threshold)
             if rid == resource_id:
                 row.update(expected=expected, deviation=result, historical=historical, historical_dispute=disputed)
+            if include_resources:
+                by_resource[rid].append((site, new, expected, result))
             if result is None or not result["requires_review"]:
                 continue
             reference_month = historical["periods"][0]["month"] if historical else shift_month(month, -1)
-            checks = diagnostic_checks(code, new, evaluate(site, rid, reference_month), disputed)
+            checks = diagnostic_checks(code, new, evaluate(site["id"], rid, reference_month), disputed)
             alerts.append({
                 "site": dict(site), "resource": dict(res), "month": month, "actual": actual,
                 "baseline": expected["usage"], "rate": new["rate"], "based_on": expected["based_on"],
@@ -351,14 +366,14 @@ def summary(db, sites, resources, month, resource_id, mode="month", *, peer_site
     totals = []
     for offset in range(5, -1, -1):
         key = shift_month(month, -offset)
-        values = [v["usage"] for site in sites if (v := evaluate(site, resource_id, key))["usage"] is not None]
+        values = [v["usage"] for site in sites if (v := evaluate(site["id"], resource_id, key))["usage"] is not None]
         totals.append({"month": key, "value": sum(values) if values else None, "count": len(values)})
     available_rows = [r for r in rows if r["now"]["usage"] is not None]
     comparable = [r for r in available_rows if r["previous"]["usage"] is not None]
     past_sum = sum(r["previous"]["usage"] for r in comparable)
     comparable_usage = sum(r["now"]["usage"] for r in comparable)
     priced = [r["now"]["cents"] for r in available_rows if r["now"]["cents"] is not None]
-    return {
+    report = {
         "month": month, "previous_month": previous_month, "mode": mode,
         "rows": rows, "alerts": alerts, "series": totals, "regional_alerts": regional_alerts,
         "review_queue": [signal for signal in alerts if not signal["review"] or signal["review"]["state"] != "done"],
@@ -368,6 +383,9 @@ def summary(db, sites, resources, month, resource_id, mode="month", *, peer_site
         "change": ((comparable_usage - past_sum) / past_sum * 100) if past_sum else None,
         "comparable_count": len(comparable),
     }
+    if include_resources:
+        report["by_resource"] = by_resource
+    return report
 
 
 def work_effects(db, sites, resources, works, today, *, review_thresholds=None):

@@ -1,0 +1,122 @@
+:root {
+  --motion-micro: 150ms;
+  --motion-panel: 280ms;
+  --motion-panel-exit: 230ms;
+  --motion-indicator: 270ms;
+  --motion-roll: 280ms;
+  --motion-roll-exit: 225ms;
+  --motion-chart-rise: 250ms;
+  --motion-chart-spread: 84ms;
+  --motion-chart-exit: 180ms;
+  --motion-wave-rise: 335ms;
+  --motion-wave-spread: 140ms;
+  --motion-peak: 145ms;
+  --motion-peak-delay: 195ms;
+  --motion-prism-peak-delay: calc(var(--motion-wave-rise) + var(--motion-wave-spread) - var(--motion-peak));
+  --motion-ridge-peak-delay: calc(var(--motion-wave-rise) - var(--motion-peak));
+  --motion-triage: 280ms;
+  --motion-confirm: 280ms;
+  --motion-badge: 270ms;
+  --motion-drawer: 315ms;
+  --motion-drawer-exit: 240ms;
+  --motion-backdrop: 230ms;
+  --motion-backdrop-exit: 185ms;
+  --motion-menu: 250ms;
+  --motion-menu-exit: 190ms;
+  --motion-tooltip-delay: 90ms;
+  --motion-tooltip-exit: 100ms;
+  --motion-filter-delay: 160ms;
+  --ease-smooth-out: cubic-bezier(.2, 0, 0, 1);
+  --ease-wave: cubic-bezier(.22, 1, .36, 1);
+  --control-motion: var(--motion-micro) var(--ease-smooth-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-micro: 0ms;
+    --motion-panel: 0ms;
+    --motion-panel-exit: 0ms;
+    --motion-indicator: 0ms;
+    --motion-backdrop: 0ms;
+    --motion-backdrop-exit: 0ms;
+    --motion-menu: 0ms;
+    --motion-menu-exit: 0ms;
+    --motion-tooltip-delay: 0ms;
+    --motion-tooltip-exit: 0ms;
+  }
+}
+
+.sliding-pill {
+  position: absolute;
+  inset: 0 auto auto 0;
+  z-index: -1;
+  transform-origin: top left;
+  pointer-events: none;
+}
+
+.floating-tooltip.is-placing { transition: none; }
+
+.roll-window {
+  position: relative;
+  display: inline-grid;
+  max-width: 100%;
+  vertical-align: baseline;
+  clip-path: inset(-2px -2px);
+}
+
+.roll-window > span { grid-area: 1 / 1; }
+.roll-window > [aria-hidden] { position: absolute; inset: 0 auto auto 0; white-space: nowrap; }
+[data-roll], .queue-count { font-variant-numeric: tabular-nums; }
+
+.floating-tooltip {
+  position: fixed;
+  z-index: 12;
+  inset: 0 auto auto 0;
+  pointer-events: none;
+  opacity: 0;
+  transform-origin: var(--tooltip-origin, center bottom);
+  transform: translate3d(var(--tooltip-x, 0px), calc(var(--tooltip-y, 0px) + 4px), 0) scale(.96);
+  transition:
+    transform var(--motion-tooltip-exit) var(--ease-smooth-out),
+    opacity var(--motion-tooltip-exit) var(--ease-smooth-out);
+}
+
+.floating-tooltip.is-visible {
+  opacity: 1;
+  transform: translate3d(var(--tooltip-x, 0px), var(--tooltip-y, 0px), 0) scale(1);
+  transition-duration: var(--motion-micro);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .floating-tooltip { transform: translate3d(var(--tooltip-x, 0px), var(--tooltip-y, 0px), 0); }
+}
+
+@keyframes menu-appear {
+  from { opacity: 0; transform: scale(.96); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes dots-rise {
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: var(--column-opacity, 1); transform: translateY(0); }
+}
+
+@keyframes prism-rise {
+  from { transform: translateY(var(--prism-travel)); }
+  to { transform: translateY(0); }
+}
+
+@keyframes peak-appear {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes ridge-rise {
+  from { transform: scaleY(.025); }
+  to { transform: scaleY(1); }
+}
+
+@keyframes ridge-sweep {
+  from { clip-path: inset(-3px 90% -3px -3px) fill-box; }
+  to { clip-path: inset(-3px) fill-box; }
+}

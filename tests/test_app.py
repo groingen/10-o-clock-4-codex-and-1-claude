@@ -1,11 +1,14 @@
 import csv
 import io
+import json
+import re
 import tempfile
 import unittest
 from contextlib import closing
 from datetime import date
 from pathlib import Path
 from statistics import median
+from unittest.mock import patch
 
 from openpyxl import Workbook, load_workbook
 
@@ -125,6 +128,30 @@ class EnergyAppTest(unittest.TestCase):
         self.assertEqual(row["expected"], {"usage": signal["baseline"], "based_on": signal["based_on"]})
         detail = self.client.get("/sites/1?month=2026-10").get_data(as_text=True)
         self.assertIn(signal["based_on"], detail)
+        markup = self.client.get("/analytics?month=2026-10&compare=year").get_data(as_text=True)
+        telemetry = json.loads(re.search(r'data-telemetry-input>(.*?)</script>', markup).group(1))
+        graph = next(stream for stream in telemetry["resourceStreams"] if stream["code"] == "electricity")
+        self.assertEqual(round(graph["points"][-1]["value"] * 1000), result["total_usage"])
+        self.assertEqual(graph["points"][-1]["anomalyCount"], sum(item["resource"]["code"] == "electricity" for item in result["alerts"]))
+        water_overview = self.client.get("/?resource=water&month=2026-10").get_data(as_text=True)
+        self.assertRegex(water_overview, r'class="incident-title"><strong>[^<]+ — перерасход воды ')
+
+    def test_water_ocr_requires_permission_and_leaves_saving_to_readings_form(self):
+        endpoint = "/api/v1/readings/ocr"
+        ocr = self.app.extensions["water_meter_ocr"]
+        draft = {"reading": "00125", "unit": "м³", "review_required": True, "low_confidence": False}
+        self.assertEqual(self.client.post(endpoint).status_code, 400)
+        with patch.object(ocr, "read", return_value=draft) as scan:
+            self.post("/role", role="leader")
+            self.assertEqual(self.post(endpoint).status_code, 403)
+            scan.assert_not_called()
+
+            self.post("/role", role="staff")
+            response = self.post(endpoint, photo=(io.BytesIO(b"test upload"), "meter.png"))
+            self.assertEqual(response.json, draft)
+            scan.assert_called_once()
+        with closing(connect(self.db)) as db:
+            self.assertIsNone(db.execute("SELECT 1 FROM readings WHERE month='2026-11'").fetchone())
 
     def test_same_month_peers_set_expected_usage(self):
         for resource in ("heat", "water"):
@@ -282,10 +309,13 @@ class EnergyAppTest(unittest.TestCase):
         signal = next(a for a in queue if a["site"]["id"] == 26 and a["resource"]["code"] == "water")
         self.assertIn("в закрытом отделении", signal["checks"][0]["title"])
         page = "/works/new?site=26&alert_month=2026-10&alert_resource=water"
-        self.assertIn(signal["checks"][0]["title"], self.client.get(page).get_data(as_text=True))
-        fields = dict(site_id="26", type_id="11", title="Проверка водомера", due="2026-11-27")
+        work_form = self.client.get(page).get_data(as_text=True)
+        self.assertIn(signal["checks"][0]["title"], work_form)
+        self.assertIn('name="contractor" value="Бригада № 2"', work_form)
+        fields = dict(site_id="26", type_id="11", title="Проверка водомера", due="2026-11-27", contractor="Бригада № 3")
         self.assertEqual(self.post(page, **fields).status_code, 303)
         job = next(r for r in self.client.get("/api/v1/works").json["items"] if r["alert_month"] == "2026-10")
+        self.assertEqual(job["contractor"], fields["contractor"])
         edit = f"/works/{job['id']}/edit"
         self.assertEqual(self.post(page, **fields).location, edit)
         self.post(edit, **(fields | {"site_id": "1"}))

@@ -18,13 +18,15 @@ from .advice import advice_context, advice_views, feedback_candidates
 from .db import DEMO_MONTH, DEMO_REGIONS, DEMO_STAFF_SITE_ID, ROOT, close_db, get_db, init_db, mutation
 from .imports import COLUMNS, EXTRA_COLUMNS, InputError, as_date, as_month, as_number, imported_rows, optional, parse_reading, required, save_readings
 from .metrics import summary, work_effects
+from .ocr import OcrBusy, OcrUnavailable, WaterMeterOCR
+from .telemetry import telemetry
 
 ROLES = {
     "staff": ("Сотрудник отделения", "Своё отделение", "Вносит и исправляет показания и посещаемость.", "building"),
-    "leader": ("Руководитель", "Вся сеть · просмотр", "Смотрит аналитику, реестр и штат, выгружает отчёты.", "chart"),
-    "operations": ("Служба эксплуатации", "Вся сеть · эксплуатация", "Редактирует показания, оборудование и работы.", "gauge"),
+    "leader": ("Руководитель", "Вся сеть", "Смотрит аналитику, реестр и штат, выгружает отчёты.", "chart"),
+    "operations": ("Служба эксплуатации", "Вся сеть", "Редактирует показания, оборудование и работы.", "gauge"),
     "regional": ("Региональный менеджер", "Республика Татарстан", "Ведёт отделения и сотрудников региона, правит показания и работы.", "grid"),
-    "admin": ("Администратор", "Вся сеть · управление данными", "Редактирует данные всей сети, тарифы и справочники.", "settings"),
+    "admin": ("Администратор", "Вся сеть", "Редактирует данные всей сети, тарифы и справочники.", "settings"),
 }
 PERMISSIONS = {
     "reading": {"staff", "operations", "regional", "admin"},
@@ -54,6 +56,18 @@ def number(value, places=0):
 def month_label(value):
     year, month = value.split("-")
     return f"{MONTH_NAMES[int(month) - 1]} {year}"
+
+
+def work_count(count):
+    if 11 <= count % 100 <= 14:
+        noun = "работ"
+    elif count % 10 == 1:
+        noun = "работа"
+    elif 2 <= count % 10 <= 4:
+        noun = "работы"
+    else:
+        noun = "работ"
+    return f"{count} {noun}"
 
 
 def can(permission):
@@ -125,6 +139,14 @@ def get_summary(options, *, peer_sites=None):
     )
 
 
+def chart_report(options, sites, *, compare_peers=False):
+    db = get_db()
+    report, visuals = telemetry(db, options, peer_sites=sites if compare_peers else None,
+                                review_thresholds=current_app.config["REVIEW_THRESHOLDS"])
+    attach_advice(db, report["alerts"], sites, options["month"], session.get("advice_rater"))
+    return report, visuals
+
+
 def moments(sites):
     visible = {s["id"] for s in sites}
     return [
@@ -150,6 +172,37 @@ def visible_work(work_id):
         abort(404)
     visible_site(work["site_id"])
     return work
+
+
+def sidebar(options=None, report=None):
+    sites = site_scope()
+    if request.endpoint not in ("home", "analytics") or options is None:
+        options = query_options(sites)
+        report = None
+    if report is None:
+        report = get_summary(options)
+    args = {
+        "resource": options["resource"]["code"], "month": options["month"],
+        "region": options["region"], "compare": options["mode"],
+    }
+    works = moments(sites)
+    scoped_ids = {site["id"] for site in options["filtered"]}
+    search = [{"label": site["name"], "hint": site["code"] + ", " + site["city"],
+               "href": url_for("site_detail", site_id=site["id"], **args)} for site in sites]
+    search.extend({"label": work["title"], "hint": work["site_code"] + ", " + work["due"],
+                   "href": url_for("works", month=work["due"][:7], _anchor=f"work-{work['id']}")} for work in works)
+    if can("employee_view"):
+        visible = {site["id"]: site["code"] for site in sites}
+        search.extend({"label": employee["name"], "hint": visible[employee["site_id"]] + ", " + employee["position"],
+                       "href": url_for("employees", q=employee["name"], status="all")}
+                      for employee in get_db().execute("SELECT site_id,name,position FROM employees ORDER BY name")
+                      if employee["site_id"] in visible)
+    return {
+        "args": args, "resources": options["resource_list"], "sites": len(options["filtered"]),
+        "open_works": sum(work["state"] != "done" and work["site_id"] in scoped_ids for work in works),
+        "flagged": {alert["resource"]["code"] for alert in report["alerts"]},
+        "search": search,
+    }
 
 
 def signal_for_work(db, site, resources, month, resource_id, sites):
@@ -199,6 +252,13 @@ def advice_request(payload):
     if type(site_id) is not int or site_id < 1 or not isinstance(code, str) or not isinstance(advice_code, str):
         raise InputError("Укажите отделение, ресурс и код совета.")
     return site_id, code, as_month(payload.get("month")), advice_code
+
+
+def reading_feedback(site_id, resource, month):
+    through = min(month, date.today().strftime("%Y-%m"))
+    items = feedback_candidates(get_db(), site_id, resource["id"], session["advice_rater"], through)
+    item = next((entry for entry in items if entry["mine"] is None), None)
+    return {**item, "resource": resource["code"]} if item else None
 
 
 def table_data(report, resource):
@@ -276,6 +336,7 @@ def create_app(config=None):
     ):
         raise ValueError("ENERGY_REVIEW_THRESHOLDS должен задавать доли превышения от 0 до 1 по кодам ресурсов.")
     app.config["REVIEW_THRESHOLDS"] = thresholds
+    app.extensions["water_meter_ocr"] = WaterMeterOCR(Path(app.config["DATABASE"]).parent / "ocr")
     Path(app.config["DATABASE"]).parent.mkdir(parents=True, exist_ok=True)
     Path(app.config["UPLOAD_DIR"]).mkdir(parents=True, exist_ok=True)
     if not app.config["SECRET_KEY"]:
@@ -305,7 +366,9 @@ def create_app(config=None):
             return redirect(url_for("role_selection"), code=303 if request.method == "POST" else 302)
         if "_csrf" not in session:
             session["_csrf"] = secrets.token_urlsafe(24)
-        if request.endpoint in {"api_analytics", "api_rate_advice", "api_skip_advice", "api_advice_feedback"} and can("advice_rating") and "advice_rater" not in session:
+        if (request.endpoint in {"home", "analytics", "site_detail", "readings", "work_new",
+                                 "api_analytics", "api_rate_advice", "api_skip_advice", "api_advice_feedback"}
+                and can("advice_rating") and "advice_rater" not in session):
             session["advice_rater"] = secrets.token_urlsafe(24)
         if request.method == "POST":
             token = request.headers.get("X-CSRF-Token") or request.form.get("csrf", "")
@@ -326,8 +389,8 @@ def create_app(config=None):
         today = date.today()
         return dict(roles=ROLES, role=g.get("role"), can=can, csrf=session.get("_csrf"),
                     now=today.isoformat(), reminder=(today + timedelta(days=7)).isoformat(),
-                    states=STATES, number=number, month_label=month_label,
-                    kinds=KINDS, field_types=FIELD_TYPES)
+                    states=STATES, number=number, month_label=month_label, work_count=work_count,
+                    kinds=KINDS, field_types=FIELD_TYPES, sidebar=sidebar)
 
     @app.errorhandler(400)
     @app.errorhandler(403)
@@ -359,10 +422,19 @@ def create_app(config=None):
 
     @app.get("/")
     def home():
-        opts = query_options(site_scope())
-        report = get_summary(opts)
+        sites = site_scope()
+        opts = query_options(sites)
+        report, visuals = chart_report(opts, sites)
+        pending_signals = [alert for alert in report["review_queue"] if alert["review"] is None]
         upcoming = [w for w in moments(opts["filtered"]) if w["state"] != "done"]
-        return render_template("home.html", title="Обзор сети", opts=opts, report=report, upcoming=upcoming[:4])
+        hottest = {}
+        for alert in report["alerts"]:
+            hottest.setdefault(alert["site"]["id"], alert)
+        branch_rows = sorted(report["rows"], key=lambda row: (
+            -(hottest.get(row["site"]["id"], {}).get("percent") or 0), row["now"]["usage"] is None, row["site"]["code"],
+        ))[:5]
+        return render_template("home.html", title="Обзор сети", opts=opts, report=report, upcoming=upcoming[:4], visuals=visuals,
+                               branch_rows=branch_rows, hottest=hottest, pending_signals=pending_signals)
 
     @app.get("/sites")
     def sites():
@@ -437,7 +509,7 @@ def create_app(config=None):
         site = visible_site(site_id)
         opts = query_options([site])
         opts["filtered"] = [site]
-        report = get_summary(opts, peer_sites=site_scope())
+        report, visuals = chart_report(opts, site_scope(), compare_peers=True)
         info = [{"name": item["name"], "detail": item["detail"], "value": json.loads(site["attributes"]).get(item["code"])}
                 for item in catalog("field")]
         assets = list(get_db().execute(
@@ -446,7 +518,7 @@ def create_app(config=None):
         history = list(get_db().execute(
             """SELECT r.*, c.name AS resource, c.detail AS unit FROM readings r JOIN catalog c ON c.id=r.resource_id
                WHERE site_id=? AND resource_id=? ORDER BY month DESC LIMIT 12""", (site_id, opts["resource"]["id"])))
-        return render_template("site.html", title=site["name"], site=site, opts=opts, report=report,
+        return render_template("site.html", title=site["name"], site=site, opts=opts, report=report, visuals=visuals,
                                info=info, assets=assets, history=history, works=moments([site]), asset_types=catalog("asset_type"))
 
     @app.get("/sites/<int:site_id>/photo")
@@ -601,7 +673,10 @@ def create_app(config=None):
                     save_readings(db, items)
                 flash(f"Сохранено записей: {len(items)}.", "success")
                 first_resource = next(resource for resource in resources if resource["id"] == items[0][1])
-                return redirect(url_for("readings", month=items[0][2], resource=first_resource["code"]), code=303)
+                query = {"month": items[0][2], "resource": first_resource["code"]}
+                if len(items) == 1 and items[0][3] is not None:
+                    query["feedback_site"] = items[0][0]
+                return redirect(url_for("readings", **query), code=303)
             except (InputError, BadZipFile) as exc:
                 flash(str(exc) if isinstance(exc, InputError) else "Файл XLSX повреждён.", "error")
         visible = {s["id"] for s in sites}
@@ -610,8 +685,11 @@ def create_app(config=None):
                JOIN sites s ON s.id=r.site_id JOIN catalog c ON c.id=r.resource_id
                WHERE r.resource_id=? AND r.month=? ORDER BY s.code""", (opts["resource"]["id"], opts["month"]))
             if r["site_id"] in visible]
+        feedback_site = request.args.get("feedback_site", type=int)
+        feedback = reading_feedback(feedback_site, opts["resource"], opts["month"]) if can("advice_rating") and feedback_site in visible else None
         return render_template("readings.html", title="Показания", sites=sites, resources=resources,
-                               opts=opts, form=form, history=history, editing=editing)
+                               opts=opts, form=form, history=history, editing=editing, feedback=feedback,
+                               ocr_available=can("reading") and app.extensions["water_meter_ocr"].available)
 
     @app.get("/readings/template.<fmt>")
     def reading_template(fmt):
@@ -621,9 +699,10 @@ def create_app(config=None):
 
     @app.get("/analytics")
     def analytics():
-        opts = query_options(site_scope())
-        report = get_summary(opts)
-        return render_template("analytics.html", title="Аналитика", opts=opts, report=report)
+        sites = site_scope()
+        opts = query_options(sites)
+        report, visuals = chart_report(opts, sites)
+        return render_template("analytics.html", title="Аналитика", opts=opts, report=report, visuals=visuals)
 
     @app.get("/analytics/export.<fmt>")
     def export(fmt):
@@ -643,6 +722,13 @@ def create_app(config=None):
         active_state = request.args.get("state", "")
         entries = moments(opts["filtered"])
         entries = [w for w in entries if w["due"].startswith(month) and (not active_state or w["state"] == active_state)]
+        resources = catalog("resource")
+        units = {resource["id"]: resource["detail"] for resource in resources}
+        effects = work_effects(get_db(), sites, resources, entries, date.today(),
+                               review_thresholds=app.config["REVIEW_THRESHOLDS"])
+        for work in entries:
+            work["effect"] = effects.get(work["id"])
+            work["effect_unit"] = units.get(work["alert_resource_id"])
         year, month_no = map(int, month.split("-"))
         by_day = {d: [w for w in entries if int(w["due"][-2:]) == d] for d in range(1, 32)}
         return render_template("works.html", title="Работы и календарь", rows=entries, opts=opts,
@@ -657,6 +743,14 @@ def create_app(config=None):
         db = get_db()
         alert_key = None
         signal = None
+
+        def existing_review(existing_id):
+            if request.method == "POST" and request.headers.get("X-Energy-Drawer") == "1":
+                work = visible_work(existing_id)
+                return jsonify(href=url_for("works", month=work["due"][:7], _anchor=f"work-{existing_id}"),
+                               id=existing_id, title=work["title"], due=work["due"], site_id=work["site_id"])
+            return redirect(url_for("work_new", work_id=existing_id), code=303)
+
         if job is None and ("alert_month" in request.args or "alert_resource" in request.args):
             site = visible_site(request.args.get("site"))
             try:
@@ -672,7 +766,7 @@ def create_app(config=None):
                 "SELECT work_id FROM alert_reviews WHERE site_id=? AND resource_id=? AND month=?", alert_key
             ).fetchone()
             if existing:
-                return redirect(url_for("work_new", work_id=existing["work_id"]), code=303)
+                return existing_review(existing["work_id"])
             if request.method == "GET":
                 signal = signal_for_work(db, site, resources, alert_month, resource["id"], sites)
                 if signal is None:
@@ -680,7 +774,12 @@ def create_app(config=None):
         form = dict(job) if job else {"site_id": request.args.get("site", ""), "title": request.args.get("title", "")[:120],
                 "description": request.args.get("detail", "")[:300], "due": request.args.get("due", date.today().isoformat())}
         if signal:
-            form.update(title=signal["title"], description="\n".join(check["detail"] for check in signal["checks"])[:600])
+            form["contractor"] = "Бригада № 2"
+            current = advice_views(db, [signal], sites, alert_month, session.get("advice_rater"))[alert_key[:2]]["current"]
+            if current:
+                form.update(title=current["title"], description=current["detail"], advice_code=current["code"])
+            else:
+                form.update(title=signal["title"], description=signal["detail"])
         if request.method == "POST":
             form = request.form.to_dict()
             try:
@@ -713,7 +812,7 @@ def create_app(config=None):
                                 "SELECT work_id FROM alert_reviews WHERE site_id=? AND resource_id=? AND month=?", alert_key
                             ).fetchone()
                             if existing:
-                                return redirect(url_for("work_new", work_id=existing["work_id"]), code=303)
+                                return existing_review(existing["work_id"])
                             visible = site_scope()
                             signal = signal_for_work(db, site, resources, alert_month, resource["id"], visible)
                             if signal is None:
@@ -737,14 +836,17 @@ def create_app(config=None):
                                 "INSERT INTO advice_applications(work_id,advice_code,title,detail,context) VALUES (?,?,?,?,?)",
                                 (work_id, advice_code, selected_advice["title"], selected_advice["detail"], advice_context(signal)),
                             )
+                location = url_for("works", month=due[:7], _anchor=f"work-{work_id}")
+                if request.headers.get("X-Energy-Drawer") == "1":
+                    return jsonify(href=location, id=work_id, title=title, due=due, site_id=site["id"]), 200 if job else 201
                 flash("Изменения сохранены." if job else "Работа запланирована.", "success")
-                return redirect(url_for("works", month=due[:7]) + f"#work-{work_id}", code=303)
+                return redirect(location, code=303)
             except InputError as exc:
                 flash(str(exc), "error")
         ids = {s["id"] for s in sites}
         assets = [a for a in get_db().execute("SELECT id,site_id,name FROM assets ORDER BY name") if a["site_id"] in ids]
         return render_template("work_form.html", title="Редактировать работу" if job else "Запланировать работу", sites=sites,
-                               work_types=catalog("work_type"), form=form, assets=assets)
+                               work_types=catalog("work_type"), form=form, assets=assets, linked=bool(alert_key))
 
     @app.post("/works/<int:work_id>/state")
     def work_state(work_id):
@@ -832,6 +934,21 @@ def create_app(config=None):
     def api_sites():
         return jsonify(items=[dict(s) for s in site_scope()])
 
+    @app.post("/api/v1/readings/ocr")
+    def api_reading_ocr():
+        require_permission("reading")
+        try:
+            result = app.extensions["water_meter_ocr"].read(request.files.get("photo"))
+        except InputError as exc:
+            return jsonify(error=str(exc)), 422
+        except OcrBusy:
+            return jsonify(error="Распознаётся другое фото. Попробуйте ещё раз через несколько секунд."), 429
+        except OcrUnavailable as exc:
+            if exc.__cause__ is not None:
+                app.logger.exception("Could not read a water meter photo")
+            return jsonify(error="Модель распознавания недоступна. Показание можно ввести вручную."), 503
+        return jsonify(result)
+
     @app.get("/api/v1/analytics")
     def api_analytics():
         sites = site_scope()
@@ -883,14 +1000,10 @@ def create_app(config=None):
         site, resource, _ = advice_target(request.args.get("site_id"), request.args.get("resource"))
         current_month = date.today().strftime("%Y-%m")
         try:
-            month = min(as_month(request.args.get("submitted_month", current_month)), current_month)
+            month = as_month(request.args.get("submitted_month", current_month))
         except InputError as exc:
             return jsonify(error=str(exc)), 400
-        items = feedback_candidates(get_db(), site["id"], resource["id"], session["advice_rater"], month)
-        item = next((item for item in items if item["mine"] is None), None)
-        if item:
-            item["resource"] = resource["code"]
-        return jsonify(item=item, csrf_token=session["_csrf"])
+        return jsonify(item=reading_feedback(site["id"], resource, month), csrf_token=session["_csrf"])
 
     @app.post("/api/v1/advice-ratings")
     def api_rate_advice():
@@ -947,11 +1060,17 @@ def create_app(config=None):
     def openapi():
         params = [{"name": name, "in": "query", "schema": {"type": "string"}}
                   for name in ("resource", "month", "compare", "region", "type")]
-        return jsonify(openapi="3.0.3", info={"title": "Энергоконтроль API", "version": "1.0.0"}, paths={
+        return jsonify(openapi="3.0.3", info={"title": "Дельта API", "version": "1.0.0"}, paths={
             "/api/v1/sites": {"get": {"summary": "Доступные по роли отделения", "responses": {"200": {"description": "Реестр"}}}},
             "/api/v1/analytics": {"get": {"summary": "Сводка и аномалии", "parameters": params,
                                          "responses": {"200": {"description": "Расход в тысячных долях, рубли в копейках. review_queue содержит открытые проверки, regional_alerts — сигналы по регионам."}}}},
             "/api/v1/works": {"get": {"summary": "Журнал работ", "responses": {"200": {"description": "Работы и оценка изменения расхода в поле effect"}}}},
+            "/api/v1/readings/ocr": {"post": {"summary": "Распознать целые м³ по фото водосчётчика",
+                                              "requestBody": {"required": True, "content": {"multipart/form-data": {"schema": {
+                                                  "type": "object", "required": ["photo"], "properties": {"photo": {"type": "string", "format": "binary"}},
+                                              }}}},
+                                              "responses": {"200": {"description": "Черновик показания для ручной сверки"},
+                                                            "503": {"description": "Модель недоступна"}}}},
             "/api/v1/advice-ratings": {"post": {"summary": "Сохранить оценку полезности совета",
                                                "responses": {"200": {"description": "Личная оценка, среднее и количество голосов"}}}},
             "/api/v1/advice-skips": {"post": {"summary": "Пропустить текущий совет",

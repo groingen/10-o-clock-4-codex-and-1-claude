@@ -1,7 +1,6 @@
 """Record confirmed water readings and validate updates to the photo OCR model."""
 import argparse
 from contextlib import closing
-import fcntl
 import hashlib
 from io import BytesIO
 import json
@@ -14,6 +13,7 @@ import time
 from types import SimpleNamespace
 
 import torch
+from filelock import FileLock
 from PIL import Image
 
 from .display_detector import load_detector, open_photo
@@ -171,8 +171,7 @@ def should_promote(feedback, reference):
 
 def update(args):
     args.store.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with (args.store / "update.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with FileLock(str(args.store / "update.lock")):
         return update_snapshot(args)
 
 

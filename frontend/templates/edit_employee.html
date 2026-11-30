@@ -10,7 +10,7 @@
     {{ field('Должность','position',form.get('position',''),attrs='maxlength="120"') }}
     <label class="field"><span>Отделение</span><select name="site_id" required>
       <option value="">Выберите отделение</option>
-      {% for site in sites %}<option value="{{ site.id }}"{% if site.id|string == form.get('site_id','')|string %} selected{% endif %}>{{ site.code }} · {{ site.name }} · {{ site.region }}</option>{% endfor %}
+      {% for site in sites %}<option value="{{ site.id }}"{% if site.id|string == form.get('site_id','')|string %} selected{% endif %}>{{ site.code }}, {{ site.name }}, {{ site.region }}</option>{% endfor %}
     </select></label>
     <label class="field"><span>Статус</span><select name="active" required>
       <option value="1"{% if form.get('active')|string == '1' %} selected{% endif %}>Работает</option>
