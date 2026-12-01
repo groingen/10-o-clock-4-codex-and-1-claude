@@ -140,7 +140,7 @@ def visible_work(work_id):
 
 def table_data(report, resource):
     header = ["Отделение", "Код", "Регион", "Период", "Ресурс", "Ед.", "Потребление",
-              "Стоимость ₽", "На м²", "На посетителя", "Период сравнения", "Изменение %"]
+              "Стоимость ₽", "На м²", "На посетителя", "Период сравнения", "Изменение %", "Изменение на день %", "Эффект объёма ₽", "Эффект тарифа ₽", "Округление ₽", "Изменение стоимости ₽"]
     rows = []
     for row in report["rows"]:
         site, current = row["site"], row["now"]
@@ -149,7 +149,10 @@ def table_data(report, resource):
                      current["cents"] / 100 if current["cents"] is not None else None,
                      round(row["per_area"], 4) if row["per_area"] is not None else None,
                      round(row["per_visitor"], 4) if row["per_visitor"] is not None else None,
-                     report["previous_month"], round(row["change"], 2) if row["change"] is not None else None])
+                     report["previous_month"], round(row["change"], 2) if row["change"] is not None else None,
+                     round(row["daily_change"], 2) if row["daily_change"] is not None else None,
+                     *[row["cost_bridge"][key] / 100 if row["cost_bridge"] else None
+                       for key in ("volume_cents", "tariff_cents", "rounding_cents", "delta_cents")]])
     return header, rows
 
 
@@ -615,7 +618,8 @@ def create_app(config=None):
         db = get_db()
         with mutation(db):
             job = visible_work(work_id)
-            db.execute("UPDATE works SET state=?,finished=? WHERE id=?", (state, date.today().isoformat() if state == "done" else None, work_id))
+            finished = (job["finished"] if job["state"] == "done" and job["finished"] else date.today().isoformat()) if state == "done" else None
+            db.execute("UPDATE works SET state=?,finished=? WHERE id=?", (state, finished, work_id))
         flash("Статус работы обновлён.", "success")
         return redirect(url_for("works", month=job["due"][:7]) + f"#work-{work_id}", code=303)
 

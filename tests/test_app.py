@@ -219,3 +219,58 @@ class EnergyAppTest(unittest.TestCase):
         self.assertEqual(len(self.client.get("/api/v1/sites").json["items"]), 16)
         self.assertEqual(self.post(f"/works/{job['id']}/state", state="planned").status_code, 404)
         self.assertEqual(self.post(edit_path, **(updated | {"site_id": "17"})).status_code, 404)
+
+    def test_new_analytics_fields_and_export_reconcile(self):
+        report = self.analytics('&compare=year')
+        page = self.client.get('/analytics?month=2026-10&compare=year').get_data(as_text=True)
+        self.assertIn('Причины изменения', page)
+        self.assertIn('не подтверждённая экономия', page)
+        self.assertNotIn('Потенциал экономии', page)
+        self.assertIn('month=2026-10', page)
+        exported = self.client.get('/analytics/export.csv?month=2026-10&compare=year')
+        records = list(csv.DictReader(io.StringIO(exported.data.decode('utf-8-sig')), delimiter=';'))
+        by_code = {r['Код']: r for r in records}
+        for row in report['rows']:
+            bridge = row['cost_bridge']
+            record = by_code[row['site']['code']]
+            if bridge:
+                self.assertEqual(float(record['Изменение стоимости ₽']), bridge['delta_cents'] / 100)
+                self.assertEqual(bridge['delta_cents'], sum(bridge[k] for k in ('volume_cents', 'tariff_cents', 'rounding_cents')))
+            else:
+                self.assertEqual(record['Изменение стоимости ₽'], '')
+
+    def test_analytics_and_exports_do_not_escape_role_scope(self):
+        for role, expected in [('staff', {1}), ('regional', set(range(17, 33)))]:
+            self.post('/role', role=role)
+            report = self.analytics()
+            self.assertEqual({row['site']['id'] for row in report['rows']}, expected)
+            self.assertTrue(all(a['site']['id'] in expected for a in report['alerts']))
+            self.assertTrue(all(p['count'] <= len(expected) for p in report['series']))
+            foreign = self.analytics('&region=Санкт-Петербург')
+            self.assertEqual(foreign['rows'], [])
+            self.assertEqual(foreign['alerts'], [])
+            self.assertIsNone(foreign['total_cost'])
+            data = self.client.get('/analytics/export.csv?month=2026-10').data.decode('utf-8-sig')
+            self.assertEqual(len(list(csv.reader(io.StringIO(data), delimiter=';'))), len(expected) + 1)
+
+    def test_negative_historical_edit_rolls_back(self):
+        with closing(connect(self.db)) as db:
+            before = dict(db.execute("SELECT * FROM readings WHERE site_id=1 AND resource_id=1 AND month='2026-09'").fetchone())
+        response = self.post('/readings', site_code='ЭК-001', resource='electricity', month='2026-09', value='0')
+        self.assertIn('меньше предыдущего', response.get_data(as_text=True))
+        with closing(connect(self.db)) as db:
+            after = dict(db.execute("SELECT * FROM readings WHERE site_id=1 AND resource_id=1 AND month='2026-09'").fetchone())
+        self.assertEqual(before, after)
+
+    def test_repeat_completion_preserves_actual_date(self):
+        response = self.post('/works/new', site_id='1', type_id='11', title='Стабильная дата', due='2026-10-01')
+        self.assertEqual(response.status_code, 303)
+        job = next(w for w in self.client.get('/api/v1/works').json['items'] if w['title'] == 'Стабильная дата')
+        with closing(connect(self.db)) as db, db:
+            db.execute("UPDATE works SET state='done',finished='2026-10-02' WHERE id=?", (job['id'],))
+        self.assertEqual(self.post(f"/works/{job['id']}/state", state='done').status_code, 303)
+        changed = next(w for w in self.client.get('/api/v1/works').json['items'] if w['id'] == job['id'])
+        self.assertEqual(changed['finished'], '2026-10-02')
+        self.post(f"/works/{job['id']}/state", state='progress')
+        changed = next(w for w in self.client.get('/api/v1/works').json['items'] if w['id'] == job['id'])
+        self.assertIsNone(changed['finished'])

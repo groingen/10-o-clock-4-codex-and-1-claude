@@ -1,4 +1,6 @@
+from calendar import monthrange
 from collections import defaultdict
+from fractions import Fraction
 from statistics import median
 
 from .db import shift_month
@@ -26,6 +28,44 @@ def cents(milli_units, rate):
 
 def comparison_month(month, mode):
     return shift_month(month, -12 if mode == "year" else -1)
+
+
+def days_in_month(month):
+    return monthrange(*map(int, month.split("-")))[1]
+
+
+def cost_bridge(current, previous):
+    """Sequential volume-then-tariff bridge, in cents; residual is rounding only."""
+    if any(v[k] is None for v in (current, previous) for k in ("usage", "rate")):
+        return None
+    q0, q1 = previous["usage"], current["usage"]
+    p0, p1 = previous["rate"], current["rate"]
+    # Round contributions to cents; retain the residual to reconcile rounded invoices.
+    volume = cents(q1 - q0, p0)
+    tariff = cents(q1, p1 - p0)
+    delta = current["cents"] - previous["cents"]
+    return {"delta_cents": delta, "volume_cents": volume, "tariff_cents": tariff,
+            "rounding_cents": delta - volume - tariff,
+            "method": "(Q1-Q0)*P0 + Q1*(P1-P0)",
+            "q0": q0, "q1": q1, "p0": p0, "p1": p1}
+
+
+def baseline_for(evaluate, site, resource_id, month):
+    """Historical daily rate, not a weather/load-adjusted counterfactual."""
+    year = shift_month(month, -12)
+    historic = evaluate(site, resource_id, year)["usage"]
+    periods = [year] if historic is not None else [shift_month(month, -i) for i in (1, 2, 3)]
+    samples = [(key, evaluate(site, resource_id, key)["usage"]) for key in periods]
+    samples = [(key, value) for key, value in samples if value is not None]
+    if historic is None and len(samples) < 2:
+        return None
+    daily = median([Fraction(value, days_in_month(key)) for key, value in samples])
+    return {"value": round(daily * days_in_month(month)),
+            "periods": [key for key, _ in samples],
+            "samples": [{"month": key, "usage": value, "days": days_in_month(key)} for key, value in samples],
+            "method": "same_month_last_year_daily" if historic is not None else "recent_daily_median",
+            "label": "тот же месяц прошлого года, с учётом числа дней" if historic is not None else "медиана суточного расхода последних месяцев",
+            "confidence": "limited" if historic is not None else "low"}
 
 
 def summary(db, sites, resources, month, resource_id, mode="month"):
@@ -74,38 +114,59 @@ def summary(db, sites, resources, month, resource_id, mode="month"):
             "change": ((quantity - base) / base * 100) if quantity is not None and base else None,
             "per_area": quantity / 1000 / site["area"] if quantity is not None else None,
             "per_visitor": quantity / 1000 / current["visitors"] if quantity is not None and current["visitors"] else None,
+            "daily_change": ((quantity / days_in_month(month)) / (base / days_in_month(previous_month)) - 1) * 100 if quantity is not None and base else None,
+            "cost_bridge": cost_bridge(current, previous),
+            "missing_data": (["readings"] if quantity is None else []) + (["attendance"] if not current["visitors"] else []) + (["tariff"] if current["rate"] is None else []),
         })
         for res in resources:
             new = current if res["id"] == resource_id else evaluate(site, res["id"], month)
-            histori = evaluate(site, res["id"], shift_month(month, -12))["usage"]
-            if histori is not None:
-                baseline = histori
-                based_on = "тот же месяц прошлого года"
-            else:
-                recent = [evaluate(site, res["id"], shift_month(month, -i))["usage"] for i in (1, 2, 3)]
-                available = [q for q in recent if q is not None]
-                if len(available) < 2:
-                    continue
-                baseline = round(median(available))
-                based_on = "медиана последних месяцев"
-            actual = new["usage"]
-            if actual is None or baseline <= 0 or actual - baseline < max(1, round(baseline * THRESHOLD)):
+            baseline_info = baseline_for(evaluate, site, res["id"], month)
+            if baseline_info is None or new["usage"] is None:
                 continue
+            baseline, actual = baseline_info["value"], new["usage"]
+            difference = actual - baseline
+            if baseline < 0 or abs(difference) < max(1, round(baseline * THRESHOLD)):
+                continue
+            increase = difference > 0
             title, detail = TIPS.get(res["code"], ("Проверить потребление ресурса", "Сверьте показания и режим эксплуатации с предыдущими периодами."))
-            excess = actual - baseline
+            if not increase:
+                title, detail = "Проверить снижение потребления", "Проверьте счётчик, закрытие объекта и полноту показаний. Снижение само по себе не подтверждает экономию."
+            missing = ["weather", "operating_hours_history", "equipment_and_building_history"]
+            old_visitors = [evaluate(site, res["id"], key)["visitors"] for key in baseline_info["periods"]]
+            if not new["visitors"] or any(not v for v in old_visitors):
+                missing.append("attendance")
+            if new["rate"] is None:
+                missing.append("tariff")
+            value = cents(difference, new["rate"]) if new["rate"] is not None else None
             alerts.append({
+                "id": f"{site['id']}:{res['id']}:{month}", "month": month,
                 "site": dict(site), "resource": dict(res), "actual": actual, "baseline": baseline,
-                "excess": excess, "percent": (actual - baseline) / baseline * 100,
-                "cents": cents(excess, new["rate"]) if new["rate"] is not None else None,
-                "rate": new["rate"], "based_on": based_on, "title": title, "detail": detail,
+                "excess": max(0, difference), "difference": difference,
+                "percent": difference / baseline * 100 if baseline else None,
+                "kind": "increase" if increase else "decrease", "status": "investigate",
+                "cents": value if increase else None, "difference_cents": value,
+                "rate": new["rate"], "based_on": baseline_info["label"], "baseline_info": baseline_info,
+                "title": title, "detail": detail, "missing_data": missing,
+                "load_context": {"current_visitors": new["visitors"], "baseline_visitors": old_visitors},
+                "recommendation": {
+                    "kind": "diagnostic", "applicability": "Проверка показаний и условий эксплуатации; причина ещё не установлена.",
+                    "savings_cents": None, "payback_months": None, "verified_savings_cents": None,
+                    "missing_data": missing + ["measure_cost", "measured_effect", "post_measurement_period"],
+                    "verification": "Зафиксировать мероприятие, затраты и базовую линию до работ; после работ сравнить полные периоды при сопоставимой погоде, загрузке и режиме. Статус работы «выполнено» не подтверждает экономию.",
+                    "overlap_group": f"{site['id']}:{res['id']}:{month}",
+                    "aggregation": "Отклонения и эффекты мероприятий одной группы не складываются; подтверждённый эффект учитывается один раз.",
+                },
             })
     rows.sort(key=lambda x: (x["now"]["usage"] is None, -(x["now"]["usage"] or 0), x["site"]["code"]))
-    alerts.sort(key=lambda x: (-x["percent"], x["site"]["code"], x["resource"]["id"]))
+    alerts.sort(key=lambda x: (-abs(x["percent"] or 0), x["site"]["code"], x["resource"]["id"]))
+    # Use one fixed cohort for every point: missing readings must not look like savings.
+    keys = [shift_month(month, -offset) for offset in range(5, -1, -1)]
+    cohort = [site for site in sites if all(evaluate(site, resource_id, key)["usage"] is not None for key in keys)]
     totals = []
-    for offset in range(5, -1, -1):
-        key = shift_month(month, -offset)
-        values = [v["usage"] for site in sites if (v := evaluate(site, resource_id, key))["usage"] is not None]
-        totals.append({"month": key, "value": sum(values) if values else None, "count": len(values)})
+    for key in keys:
+        values = [evaluate(site, resource_id, key)["usage"] for site in cohort]
+        totals.append({"month": key, "value": sum(values) if values else None, "count": len(values),
+                       "available_count": sum(evaluate(site, resource_id, key)["usage"] is not None for site in sites)})
     available_rows = [r for r in rows if r["now"]["usage"] is not None]
     comparable = [r for r in available_rows if r["previous"]["usage"] is not None]
     past_sum = sum(r["previous"]["usage"] for r in comparable)
@@ -119,4 +180,10 @@ def summary(db, sites, resources, month, resource_id, mode="month"):
         "total_usage": sum(r["now"]["usage"] for r in available_rows) if available_rows else None,
         "change": ((comparable_usage - past_sum) / past_sum * 100) if past_sum else None,
         "comparable_count": len(comparable),
+        "series_cohort_count": len(cohort),
+        "daily_change": ((comparable_usage / days_in_month(month)) / (past_sum / days_in_month(previous_month)) - 1) * 100 if past_sum else None,
+        "limitations": ["Погода, история режима, площади и оборудования не нормализованы.",
+                        "Расход на посетителя — отдельный показатель, а не модель всей нагрузки.",
+                        "Сортировка по расходу не является рейтингом эффективности.",
+                        "Отклонение от истории не доказывает устранимый перерасход или экономию."],
     }

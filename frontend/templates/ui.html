@@ -56,7 +56,7 @@
 
 {% macro chart(report, res) -%}
 <section class="panel chart-panel">
-  <div class="panel-title"><div><h2>Динамика потребления</h2><p>{{ res.name }} · {{ res.detail }}</p></div><span class="key"><i></i> Расход</span></div>
+  <div class="panel-title"><div><h2>Динамика потребления</h2><p>{{ res.name }} · {{ res.detail }} · постоянная выборка: {{ report.series_cohort_count }} объектов</p></div><span class="key"><i></i> Расход</span></div>
   {% if report.series|selectattr('value','ne',none)|list %}
     <div class="plot" data-chart='{{ report.series|tojson }}' data-unit="{{ res.detail }}"></div>
     <details class="chart-data"><summary>Значения по месяцам</summary><ul>{% for entry in report.series %}<li>{{ month_label(entry.month) }}: {{ number(entry.value / 1000, 2) if entry.value is not none else '—' }} {{ res.detail }} · объектов {{ entry.count }}</li>{% endfor %}</ul></details>
@@ -69,18 +69,21 @@
   <article class="alert-row">
     <span class="alert-icon">{{ icon('alert') }}</span>
     <div>
-      <a class="item-title" href="{{ url_for('site_detail', site_id=item.site.id, resource=item.resource.code) }}">{{ item.site.name }}</a>
+      <a class="item-title" href="{{ url_for('site_detail', site_id=item.site.id, resource=item.resource.code, month=item.month) }}">{{ item.site.name }}</a>
       <p>{{ item.resource.name }} · {{ item.site.region }}</p>
       <details>
-        <summary>Почему вырос расход</summary>
+        <summary>Почему возник сигнал</summary>
         <p>{{ number(item.actual/1000, 2) }} {{ item.resource.detail }} при ориентире {{ number(item.baseline/1000, 2) }} {{ item.resource.detail }} ({{ item.based_on }}). {{ item.detail }}</p>
-        {% if item.cents is not none %}<p>Потенциал экономии {{ number(item.excess/1000,3) }} {{ item.resource.detail }} × {{ number(item.rate/10000,4) }} ₽ = {{ number(item.cents/100,2) }} ₽ за период.</p>{% else %}<p>Для оценки в рублях задайте тариф.</p>{% endif %}
+        {% if item.difference_cents is not none %}<p>Стоимость отклонения (не подтверждённая экономия) {{ number(item.difference/1000,3) }} {{ item.resource.detail }} × {{ number(item.rate/10000,4) }} ₽ = {{ number(item.difference_cents/100,2) }} ₽ за период.</p>{% else %}<p>Для оценки в рублях задайте тариф.</p>{% endif %}
+        <p>Периоды базы: {{ item.baseline_info.periods|join(', ') }}. Климат, режим и изменения оборудования не учтены. Посетители сейчас: {{ item.load_context.current_visitors if item.load_context.current_visitors is not none else 'нет данных' }}; в базе: {% for visitors in item.load_context.baseline_visitors %}{{ visitors if visitors is not none else 'нет данных' }}{{ ', ' if not loop.last else '' }}{% endfor %}.</p>
+        <p>{{ item.recommendation.applicability }} Экономия и окупаемость не рассчитаны: нужны стоимость мероприятия и измеренный эффект.</p>
+        <p>{{ item.recommendation.verification }} {{ item.recommendation.aggregation }}</p>
         {% if can('work') %}<a href="{{ url_for('work_new', site=item.site.id, title=item.title, detail=item.detail) }}">Запланировать проверку</a>{% endif %}
       </details>
     </div>
-    <span class="flag warn">+{{ number(item.percent) }}%</span>
+    <span class="flag warn">{{ ('+' if item.percent > 0 else '') ~ number(item.percent) ~ '%' if item.percent is not none else 'Новая нагрузка' }}</span>
   </article>
-  {% else %}<div class="empty">Перерасход выше порога 20% среди сопоставимых наблюдений не найден.</div>{% endfor %}
+  {% else %}<div class="empty">Отклонений от исторического ориентира выше порога 20% не найдено. Это не подтверждает эффективность: история может быть неполной, а перерасход — хроническим.</div>{% endfor %}
 {%- endmacro %}
 
 {% macro works_table(rows, actions=true) -%}

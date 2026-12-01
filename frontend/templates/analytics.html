@@ -13,7 +13,7 @@
 </div>
 <div class="overview-grid">
   {{ chart(report,opts.resource) }}
-  <section class="panel alerts-panel" id="anomalies"><div class="panel-title"><div><h2>Отклонения</h2><p>Рост от 20% по всем ресурсам</p></div><span class="count">{{ report.alerts|length }}</span></div>{{ alerts(report.alerts, 5) }}
+  <section class="panel alerts-panel" id="anomalies"><div class="panel-title"><div><h2>Отклонения</h2><p>Рост и снижение от 20% по всем ресурсам</p></div><span class="count">{{ report.alerts|length }}</span></div>{{ alerts(report.alerts, 5) }}
   {% if report.alerts|length > 5 %}<details><summary>Ещё {{ report.alerts|length - 5 }} отклонений</summary>{{ alerts(report.alerts[5:]) }}</details>{% endif %}</section>
 </div>
 <section class="panel section-space">
@@ -22,9 +22,10 @@
   <tbody>{% for row in report.rows %}<tr>
     <td><a class="item-title" href="{{ url_for('site_detail',site_id=row.site.id,resource=opts.resource.code,month=opts.month,compare=opts.mode) }}">{{ row.site.name }}</a><small>{{ row.site.code }} · {{ row.site.region }}</small></td>
     <td class="numeric">{{ number(row.now.usage/1000,3) if row.now.usage is not none else '—' }}</td><td class="numeric">{{ number(row.previous.usage/1000,3) if row.previous.usage is not none else '—' }}</td>
-    <td class="numeric"><span class="{{ 'up' if row.change is not none and row.change >= 20 else '' }}">{{ (('+' if row.change > 0 else '') ~ number(row.change,1) ~ '%') if row.change is not none else '—' }}</span></td>
-    <td class="numeric">{{ number(row.per_area,3) }}</td><td class="numeric">{{ number(row.per_visitor,3) }}</td><td class="numeric">{{ number(row.now.cents/100,2) if row.now.cents is not none else '—' }}</td>
+    <td class="numeric"><span class="{{ 'up' if row.change is not none and row.change >= 20 else '' }}">{{ (('+' if row.change > 0 else '') ~ number(row.change,1) ~ '%') if row.change is not none else '—' }}</span><small>На день: {{ number(row.daily_change,1) }}{% if row.daily_change is not none %}%{% endif %}</small></td>
+    <td class="numeric">{{ number(row.per_area,3) }}</td><td class="numeric">{{ number(row.per_visitor,3) }}</td><td class="numeric">{{ number(row.now.cents/100,2) if row.now.cents is not none else '—' }}
+    {% if row.cost_bridge %}<details><summary>Причины изменения</summary><p>Объём: {{ number(row.cost_bridge.volume_cents/100,2) }} ₽; тариф: {{ number(row.cost_bridge.tariff_cents/100,2) }} ₽; округление: {{ number(row.cost_bridge.rounding_cents/100,2) }} ₽. Итого: {{ number(row.cost_bridge.delta_cents/100,2) }} ₽.</p><p>Порядок расчёта: (Q₁ − Q₀) × P₀ + Q₁ × (P₁ − P₀). Изменение объёма не доказывает перерасход.</p></details>{% endif %}</td>
   </tr>{% else %}<tr><td colspan="7" class="empty">В выбранном регионе нет доступных отделений.</td></tr>{% endfor %}</tbody></table></div>
-  <p class="table-note">Прочерк означает пропуск показаний, отсутствие тарифа или недостаточную базу для расчёта.</p>
+  <p class="table-note">Прочерк означает пропуск показаний, отсутствие тарифа или недостаточную базу для расчёта. Изменение на день учитывает длительность месяца. Погода и загрузка не нормализованы; сортировка по расходу не является рейтингом эффективности.</p>
 </section>
 {% endblock %}

@@ -19,12 +19,12 @@
     {{ metric('Отделения', number(report.sites_count), 'В выбранном периметре', 'building') }}
     {{ metric('Потребление', (number(report.total_usage/1000) ~ ' ' ~ opts.resource.detail) if report.total_usage is not none else '—', (('+' if report.change > 0 else '') ~ number(report.change, 1) ~ '% к прошлому периоду') if report.change is not none else 'Нет базы сравнения', 'bolt') }}
     {{ metric('Начислено', (number(report.total_cost/100) ~ ' ₽') if report.total_cost is not none else '—', 'Рассчитано для ' ~ report.priced ~ ' объектов', 'ruby', 'mint') }}
-    {{ metric('Перерасход', number(report.alerts|length), 'Сигналы по всем ресурсам', 'alert', 'peach') }}
+    {{ metric('Отклонения', number(report.alerts|length), 'Сигналы по всем ресурсам', 'alert', 'peach') }}
   </div>
   <div class="overview-grid">
     {{ chart(report, opts.resource) }}
     <section class="panel alerts-panel">
-      <div class="panel-title"><div><h2>Требуют внимания</h2><p>Рост от 20% к сопоставимому расходу</p></div><span class="count">{{ report.alerts|length }}</span></div>
+      <div class="panel-title"><div><h2>Требуют внимания</h2><p>Изменения от 20% к историческому ориентиру</p></div><span class="count">{{ report.alerts|length }}</span></div>
       {{ alerts(report.alerts, 3) }}
       <a href="{{ url_for('analytics',month=opts.month,region=opts.region,resource=opts.resource.code) }}#anomalies" class="text-link">Все отклонения {{ icon('arrow') }}</a>
     </section>
