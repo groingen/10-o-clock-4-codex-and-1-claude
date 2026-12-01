@@ -1,0 +1,866 @@
+{
+  "ЭК-001": {
+    "image": "assets/branches/ek-001.webp",
+    "title": "Moscow Post Office 115184 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Moscow_Post_Office_115184_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ЭК-002": {
+    "image": "assets/branches/ek-002.webp",
+    "title": "Moscow Post Office 105064 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Moscow_Post_Office_105064_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ЭК-003": {
+    "image": "assets/branches/ek-003.webp",
+    "title": "Moscow Post Office 107031 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Moscow_Post_Office_107031_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ЭК-004": {
+    "image": "assets/branches/ek-004.webp",
+    "title": "Moscow Post Office 107045 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Moscow_Post_Office_107045_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ЭК-005": {
+    "image": "assets/branches/ek-005.webp",
+    "title": "Moscow Post Office 107140 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Moscow_Post_Office_107140_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ЭК-006": {
+    "image": "assets/branches/ek-006.webp",
+    "title": "Moscow Post Office 109012 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Moscow_Post_Office_109012_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ЭК-007": {
+    "image": "assets/branches/ek-007.webp",
+    "title": "Moscow Post Office 123056 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Moscow_Post_Office_123056_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ЭК-008": {
+    "image": "assets/branches/ek-008.webp",
+    "title": "Moscow Post Office 125009 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Moscow_Post_Office_125009_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ЭК-009": {
+    "image": "assets/branches/ek-009.webp",
+    "title": "Moscow Post Office 125040 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Moscow_Post_Office_125040_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ЭК-010": {
+    "image": "assets/branches/ek-010.webp",
+    "title": "Moscow Post Office 125124 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Moscow_Post_Office_125124_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ЭК-011": {
+    "image": "assets/branches/ek-011.webp",
+    "title": "Moscow Post Office 125284 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Moscow_Post_Office_125284_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ЭК-012": {
+    "image": "assets/branches/ek-012.webp",
+    "title": "Moscow Post Office 125320 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Moscow_Post_Office_125320_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ЭК-013": {
+    "image": "assets/branches/ek-013.webp",
+    "title": "Moscow Post Office 127238 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Moscow_Post_Office_127238_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ЭК-014": {
+    "image": "assets/branches/ek-014.webp",
+    "title": "Moscow Post Office 129090 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Moscow_Post_Office_129090_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ЭК-015": {
+    "image": "assets/branches/ek-015.webp",
+    "title": "Moscow Post Office 125196.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Moscow_Post_Office_125196.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ЭК-016": {
+    "image": "assets/branches/ek-016.webp",
+    "title": "\"Почта России\" в Мамонтовке. - panoramio.jpg",
+    "author": "Boris Chimit-Dorzhie…",
+    "source": "https://commons.wikimedia.org/wiki/File:%22%D0%9F%D0%BE%D1%87%D1%82%D0%B0_%D0%A0%D0%BE%D1%81%D1%81%D0%B8%D0%B8%22_%D0%B2_%D0%9C%D0%B0%D0%BC%D0%BE%D0%BD%D1%82%D0%BE%D0%B2%D0%BA%D0%B5._-_panoramio.jpg",
+    "license": "CC BY 3.0",
+    "license_url": "https://creativecommons.org/licenses/by/3.0",
+    "illustrative": true
+  },
+  "ЭК-017": {
+    "image": "assets/branches/ek-017.webp",
+    "title": "Здание главпочтамта Казань.JPG",
+    "author": "Anisantha",
+    "source": "https://commons.wikimedia.org/wiki/File:%D0%97%D0%B4%D0%B0%D0%BD%D0%B8%D0%B5_%D0%B3%D0%BB%D0%B0%D0%B2%D0%BF%D0%BE%D1%87%D1%82%D0%B0%D0%BC%D1%82%D0%B0_%D0%9A%D0%B0%D0%B7%D0%B0%D0%BD%D1%8C.JPG",
+    "license": "CC BY-SA 4.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+    "illustrative": true
+  },
+  "ЭК-018": {
+    "image": "assets/branches/ek-018.webp",
+    "title": "Saint Petersburg Post Office 191144 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_191144_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ЭК-019": {
+    "image": "assets/branches/ek-019.webp",
+    "title": "Saint Petersburg Post Office 191163 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_191163_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ЭК-020": {
+    "image": "assets/branches/ek-020.webp",
+    "title": "Saint Petersburg Post Office 191167 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_191167_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ЭК-021": {
+    "image": "assets/branches/ek-021.webp",
+    "title": "Saint Petersburg Post Office 192007 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_192007_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ЭК-022": {
+    "image": "assets/branches/ek-022.webp",
+    "title": "Saint Petersburg Post Office 192029 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_192029_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ЭК-023": {
+    "image": "assets/branches/ek-023.webp",
+    "title": "Saint Petersburg Post Office 192071 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_192071_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ЭК-024": {
+    "image": "assets/branches/ek-024.webp",
+    "title": "Saint Petersburg Post Office 192131 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_192131_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ЭК-025": {
+    "image": "assets/branches/ek-025.webp",
+    "title": "Saint Petersburg Post Office 192148 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_192148_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ЭК-026": {
+    "image": "assets/branches/ek-026.webp",
+    "title": "Saint Petersburg Post Office 192171 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_192171_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ЭК-027": {
+    "image": "assets/branches/ek-027.webp",
+    "title": "Saint Petersburg Post Office 192177 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_192177_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ЭК-028": {
+    "image": "assets/branches/ek-028.webp",
+    "title": "Saint Petersburg Post Office 192236 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_192236_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ЭК-029": {
+    "image": "assets/branches/ek-029.webp",
+    "title": "Saint Petersburg Post Office 192238 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_192238_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ЭК-030": {
+    "image": "assets/branches/ek-030.webp",
+    "title": "Saint Petersburg Post Office 192241 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_192241_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ЭК-031": {
+    "image": "assets/branches/ek-031.webp",
+    "title": "Saint Petersburg Post Office 192281 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_192281_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ЭК-032": {
+    "image": "assets/branches/ek-032.webp",
+    "title": "Saint Petersburg Post Office 192282 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_192282_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ЭК-033": {
+    "image": "assets/branches/ek-033.webp",
+    "title": "Saint Petersburg Post Office 192283 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_192283_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ЭК-034": {
+    "image": "assets/branches/ek-034.webp",
+    "title": "Saint Petersburg Post Office 192284 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_192284_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ЭК-035": {
+    "image": "assets/branches/ek-035.webp",
+    "title": "Пос. Билимбай, Свердловская обл. - ПОЧТА.jpg",
+    "author": "Карина Новосёлова",
+    "source": "https://commons.wikimedia.org/wiki/File:%D0%9F%D0%BE%D1%81._%D0%91%D0%B8%D0%BB%D0%B8%D0%BC%D0%B1%D0%B0%D0%B9,_%D0%A1%D0%B2%D0%B5%D1%80%D0%B4%D0%BB%D0%BE%D0%B2%D1%81%D0%BA%D0%B0%D1%8F_%D0%BE%D0%B1%D0%BB._-_%D0%9F%D0%9E%D0%A7%D0%A2%D0%90.jpg",
+    "license": "CC BY-SA 4.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+    "illustrative": true
+  },
+  "ЭК-036": {
+    "image": "assets/branches/ek-036.webp",
+    "title": "Saint Petersburg Post Office 192286 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_192286_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ЭК-037": {
+    "image": "assets/branches/ek-037.webp",
+    "title": "Saint Petersburg Post Office 192288 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_192288_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ЭК-038": {
+    "image": "assets/branches/ek-038.webp",
+    "title": "Saint Petersburg Post Office 192289 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_192289_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ЭК-039": {
+    "image": "assets/branches/ek-039.webp",
+    "title": "Saint Petersburg Post Office 192290 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_192290_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ЭК-040": {
+    "image": "assets/branches/ek-040.webp",
+    "title": "Saint Petersburg Post Office 193168 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_193168_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ЭК-041": {
+    "image": "assets/branches/ek-041.webp",
+    "title": "Rostov-on-Don Post Office 344019 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Rostov-on-Don_Post_Office_344019_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ЭК-042": {
+    "image": "assets/branches/ek-042.webp",
+    "title": "Post office 427431.jpg",
+    "author": "Amber_Cheetah",
+    "source": "https://commons.wikimedia.org/wiki/File:Post_office_427431.jpg",
+    "license": "CC BY-SA 3.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+    "illustrative": true
+  },
+  "ЭК-043": {
+    "image": "assets/branches/ek-043.webp",
+    "title": "Лаптево. Здание земской школы 1913 г. (позже медпункт, почта).2010 г. - panoramio.jpg",
+    "author": "Александр Постнов",
+    "source": "https://commons.wikimedia.org/wiki/File:%D0%9B%D0%B0%D0%BF%D1%82%D0%B5%D0%B2%D0%BE._%D0%97%D0%B4%D0%B0%D0%BD%D0%B8%D0%B5_%D0%B7%D0%B5%D0%BC%D1%81%D0%BA%D0%BE%D0%B9_%D1%88%D0%BA%D0%BE%D0%BB%D1%8B_1913_%D0%B3._(%D0%BF%D0%BE%D0%B7%D0%B6%D0%B5_%D0%BC%D0%B5%D0%B4%D0%BF%D1%83%D0%BD%D0%BA%D1%82,_%D0%BF%D0%BE%D1%87%D1%82%D0%B0).2010_%D0%B3._-_panoramio.jpg",
+    "license": "CC BY-SA 3.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+    "illustrative": true
+  },
+  "ЭК-044": {
+    "image": "assets/branches/ek-044.webp",
+    "title": "Алтайский край, Лушниково, здание почты.jpg",
+    "author": "Bok",
+    "source": "https://commons.wikimedia.org/wiki/File:%D0%90%D0%BB%D1%82%D0%B0%D0%B9%D1%81%D0%BA%D0%B8%D0%B9_%D0%BA%D1%80%D0%B0%D0%B9,_%D0%9B%D1%83%D1%88%D0%BD%D0%B8%D0%BA%D0%BE%D0%B2%D0%BE,_%D0%B7%D0%B4%D0%B0%D0%BD%D0%B8%D0%B5_%D0%BF%D0%BE%D1%87%D1%82%D1%8B.jpg",
+    "license": "CC BY-SA 4.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+    "illustrative": true
+  },
+  "ЭК-045": {
+    "image": "assets/branches/ek-045.webp",
+    "title": "Post Office, Berdsk, Novosibirsk Oblast, Russia .jpg",
+    "author": "sergfokin",
+    "source": "https://commons.wikimedia.org/wiki/File:Post_Office,_Berdsk,_Novosibirsk_Oblast,_Russia_.jpg",
+    "license": "CC BY-SA 3.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+    "illustrative": true
+  },
+  "ЭК-046": {
+    "image": "assets/branches/ek-046.webp",
+    "title": "Барнаул - Борзовая Заимка. Почта. Почтовое отделение №40 - panoramio.jpg",
+    "author": "pav1898",
+    "source": "https://commons.wikimedia.org/wiki/File:%D0%91%D0%B0%D1%80%D0%BD%D0%B0%D1%83%D0%BB_-_%D0%91%D0%BE%D1%80%D0%B7%D0%BE%D0%B2%D0%B0%D1%8F_%D0%97%D0%B0%D0%B8%D0%BC%D0%BA%D0%B0._%D0%9F%D0%BE%D1%87%D1%82%D0%B0._%D0%9F%D0%BE%D1%87%D1%82%D0%BE%D0%B2%D0%BE%D0%B5_%D0%BE%D1%82%D0%B4%D0%B5%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5_%E2%84%9640_-_panoramio.jpg",
+    "license": "CC BY 3.0",
+    "license_url": "https://creativecommons.org/licenses/by/3.0",
+    "illustrative": true
+  },
+  "ЭК-047": {
+    "image": "assets/branches/ek-047.webp",
+    "title": "Kronstadt Post Office 197761 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Kronstadt_Post_Office_197761_-_1.jpeg",
+    "license": "CC SA 1.0",
+    "license_url": "https://creativecommons.org/licenses/sa/1.0/",
+    "illustrative": true
+  },
+  "ЭК-048": {
+    "image": "assets/branches/ek-048.webp",
+    "title": "Kronstadt Post Office 197762 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Kronstadt_Post_Office_197762_-_1.jpeg",
+    "license": "CC SA 1.0",
+    "license_url": "https://creativecommons.org/licenses/sa/1.0/",
+    "illustrative": true
+  },
+  "ОПС-190000": {
+    "image": "assets/branches/ops-190000.webp",
+    "title": "Здание главного почтамта СПБ 03.jpg",
+    "author": "Максим Хлопов",
+    "source": "https://commons.wikimedia.org/wiki/File:%D0%97%D0%B4%D0%B0%D0%BD%D0%B8%D0%B5_%D0%B3%D0%BB%D0%B0%D0%B2%D0%BD%D0%BE%D0%B3%D0%BE_%D0%BF%D0%BE%D1%87%D1%82%D0%B0%D0%BC%D1%82%D0%B0_%D0%A1%D0%9F%D0%91_03.jpg",
+    "license": "CC BY-SA 4.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+    "illustrative": true
+  },
+  "ОПС-190005": {
+    "image": "assets/branches/ops-190005.webp",
+    "title": "Saint Petersburg Post Office 190005 - 2.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_190005_-_2.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": false
+  },
+  "ОПС-190008": {
+    "image": "assets/branches/ops-190008.webp",
+    "title": "Saint Petersburg Post Office 190008.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_190008.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": false
+  },
+  "ОПС-190013": {
+    "image": "assets/branches/ops-190013.webp",
+    "title": "Metallstroy Post Office 196641 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Metallstroy_Post_Office_196641_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ОПС-190020": {
+    "image": "assets/branches/ops-190020.webp",
+    "title": "Saint Petersburg Post Office 190020 - 2.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_190020_-_2.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": false
+  },
+  "ОПС-190031": {
+    "image": "assets/branches/ops-190031.webp",
+    "title": "Saint Petersburg Post Office 190031 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_190031_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": false
+  },
+  "ОПС-190068": {
+    "image": "assets/branches/ops-190068.webp",
+    "title": "Saint Petersburg Post Office 190068 - 4.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_190068_-_4.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": false
+  },
+  "ОПС-190098": {
+    "image": "assets/branches/ops-190098.webp",
+    "title": "Petergof Post Office 198510 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Petergof_Post_Office_198510_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ОПС-196650": {
+    "image": "assets/branches/ops-196650.webp",
+    "title": "Petergof Post Office 198516 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Petergof_Post_Office_198516_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ОПС-197760": {
+    "image": "assets/branches/ops-197760.webp",
+    "title": "Pontonnyy Post Office 196643 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Pontonnyy_Post_Office_196643_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ОПС-198504": {
+    "image": "assets/branches/ops-198504.webp",
+    "title": "Saint Petersburg Former Post Office 192076 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Former_Post_Office_192076_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ОПС-196601": {
+    "image": "assets/branches/ops-196601.webp",
+    "title": "Saint Petersburg Post Office 190103 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_190103_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ОПС-197704": {
+    "image": "assets/branches/ops-197704.webp",
+    "title": "Saint Petersburg Post Office 191015 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_191015_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ОПС-198411": {
+    "image": "assets/branches/ops-198411.webp",
+    "title": "Saint Petersburg Post Office 191036 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_191036_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ОПС-196620": {
+    "image": "assets/branches/ops-196620.webp",
+    "title": "Saint Petersburg Post Office 191040 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_191040_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ОПС-196624": {
+    "image": "assets/branches/ops-196624.webp",
+    "title": "Saint Petersburg Post Office 191124 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_191124_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ОПС-664002": {
+    "image": "assets/branches/ops-664002.webp",
+    "title": "Irkutsk Post Office - 664961 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Irkutsk_Post_Office_-_664961_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ОПС-664003": {
+    "image": "assets/branches/ops-664003.webp",
+    "title": "Irkutsk Post Office - 664983 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Irkutsk_Post_Office_-_664983_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ОПС-664004": {
+    "image": "assets/branches/ops-664004.webp",
+    "title": "Alzamay Post Office - 665160 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Alzamay_Post_Office_-_665160_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ОПС-664005": {
+    "image": "assets/branches/ops-664005.webp",
+    "title": "Alzamay Post Office - 665161 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Alzamay_Post_Office_-_665161_-_1.jpeg",
+    "license": "FAL",
+    "license_url": "https://artlibre.org/licence/lal/en",
+    "illustrative": true
+  },
+  "ОПС-664007": {
+    "image": "assets/branches/ops-664007.webp",
+    "title": "Irkutsk Postal Sorting Centre 664960 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Irkutsk_Postal_Sorting_Centre_664960_-_1.jpeg",
+    "license": "CC SA 1.0",
+    "license_url": "https://creativecommons.org/licenses/sa/1.0/",
+    "illustrative": true
+  },
+  "ОПС-664009": {
+    "image": "assets/branches/ops-664009.webp",
+    "title": "Kronstadt Post Office 197763 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Kronstadt_Post_Office_197763_-_1.jpeg",
+    "license": "CC SA 1.0",
+    "license_url": "https://creativecommons.org/licenses/sa/1.0/",
+    "illustrative": true
+  },
+  "ОПС-664011": {
+    "image": "assets/branches/ops-664011.webp",
+    "title": "Moscow, 2nd Novy Lane, old post office building (31045390770).jpg",
+    "author": "Gennady Grachev from Moscow, Russia",
+    "source": "https://commons.wikimedia.org/wiki/File:Moscow,_2nd_Novy_Lane,_old_post_office_building_(31045390770).jpg",
+    "license": "CC BY 2.0",
+    "license_url": "https://creativecommons.org/licenses/by/2.0",
+    "illustrative": true
+  },
+  "ОПС-664013": {
+    "image": "assets/branches/ops-664013.webp",
+    "title": "Newspaper post office building, 1931 (16443113722).jpeg",
+    "author": "Artem Svetlov from Moscow, Russia",
+    "source": "https://commons.wikimedia.org/wiki/File:Newspaper_post_office_building,_1931_(16443113722).jpeg",
+    "license": "CC BY 2.0",
+    "license_url": "https://creativecommons.org/licenses/by/2.0",
+    "illustrative": true
+  },
+  "ОПС-665801": {
+    "image": "assets/branches/ops-665801.webp",
+    "title": "Moscow Post Office 108823.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Moscow_Post_Office_108823.jpeg",
+    "license": "CC SA 1.0",
+    "license_url": "https://creativecommons.org/licenses/sa/1.0/",
+    "illustrative": true
+  },
+  "ОПС-665700": {
+    "image": "assets/branches/ops-665700.webp",
+    "title": "Moscow Post Office 125047.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Moscow_Post_Office_125047.jpeg",
+    "license": "CC SA 1.0",
+    "license_url": "https://creativecommons.org/licenses/sa/1.0/",
+    "illustrative": true
+  },
+  "ОПС-666671": {
+    "image": "assets/branches/ops-666671.webp",
+    "title": "Moscow Post Office 127349.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Moscow_Post_Office_127349.jpeg",
+    "license": "CC SA 1.0",
+    "license_url": "https://creativecommons.org/licenses/sa/1.0/",
+    "illustrative": true
+  },
+  "ОПС-665451": {
+    "image": "assets/branches/ops-665451.webp",
+    "title": "Moscow Post Office 127576.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Moscow_Post_Office_127576.jpeg",
+    "license": "CC SA 1.0",
+    "license_url": "https://creativecommons.org/licenses/sa/1.0/",
+    "illustrative": true
+  },
+  "ОПС-666031": {
+    "image": "assets/branches/ops-666031.webp",
+    "title": "Russia, Moskovskaja Oblast, Druzhba, Москва, Большая Черкизовская ул., 30 корпус 1 - Отделение связи 107553 WMID3970757.jpg",
+    "author": "Moscowich",
+    "source": "https://commons.wikimedia.org/wiki/File:Russia,_Moskovskaja_Oblast,_Druzhba,_%D0%9C%D0%BE%D1%81%D0%BA%D0%B2%D0%B0,_%D0%91%D0%BE%D0%BB%D1%8C%D1%88%D0%B0%D1%8F_%D0%A7%D0%B5%D1%80%D0%BA%D0%B8%D0%B7%D0%BE%D0%B2%D1%81%D0%BA%D0%B0%D1%8F_%D1%83%D0%BB.,_30_%D0%BA%D0%BE%D1%80%D0%BF%D1%83%D1%81_1_-_%D0%9E%D1%82%D0%B4%D0%B5%D0%BB%D0%B5%D0%BD%D0%B8%D0%B5_%D1%81%D0%B2%D1%8F%D0%B7%D0%B8_107553_WMID3970757.jpg",
+    "license": "CC BY-SA 3.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/3.0",
+    "illustrative": true
+  },
+  "ОПС-665251": {
+    "image": "assets/branches/ops-665251.webp",
+    "title": "Russian-post-office-125480-february-2015.jpg",
+    "author": "medwex",
+    "source": "https://commons.wikimedia.org/wiki/File:Russian-post-office-125480-february-2015.jpg",
+    "license": "CC BY-SA 2.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/2.0",
+    "illustrative": true
+  },
+  "ОПС-665401": {
+    "image": "assets/branches/ops-665401.webp",
+    "title": "Building of original Main Rostov-on-Don Post Office - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Building_of_original_Main_Rostov-on-Don_Post_Office_-_1.jpeg",
+    "license": "CC SA 1.0",
+    "license_url": "https://creativecommons.org/licenses/sa/1.0/",
+    "illustrative": true
+  },
+  "ОПС-665902": {
+    "image": "assets/branches/ops-665902.webp",
+    "title": "Saint Petersburg Post Office 193231 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_193231_-_1.jpeg",
+    "license": "CC SA 1.0",
+    "license_url": "https://creativecommons.org/licenses/sa/1.0/",
+    "illustrative": true
+  },
+  "ОПС-440000": {
+    "image": "assets/branches/ops-440000.webp",
+    "title": "Saint Petersburg Post Office 194021 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_194021_-_1.jpeg",
+    "license": "CC SA 1.0",
+    "license_url": "https://creativecommons.org/licenses/sa/1.0/",
+    "illustrative": true
+  },
+  "ОПС-440001": {
+    "image": "assets/branches/ops-440001.webp",
+    "title": "Saint Petersburg Post Office 194064 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_194064_-_1.jpeg",
+    "license": "CC SA 1.0",
+    "license_url": "https://creativecommons.org/licenses/sa/1.0/",
+    "illustrative": true
+  },
+  "ОПС-440003": {
+    "image": "assets/branches/ops-440003.webp",
+    "title": "Saint Petersburg Post Office 194100 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_194100_-_1.jpeg",
+    "license": "CC SA 1.0",
+    "license_url": "https://creativecommons.org/licenses/sa/1.0/",
+    "illustrative": true
+  },
+  "ОПС-440004": {
+    "image": "assets/branches/ops-440004.webp",
+    "title": "Saint Petersburg Post Office 194153 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_194153_-_1.jpeg",
+    "license": "CC SA 1.0",
+    "license_url": "https://creativecommons.org/licenses/sa/1.0/",
+    "illustrative": true
+  },
+  "ОПС-440005": {
+    "image": "assets/branches/ops-440005.webp",
+    "title": "Saint Petersburg Post Office 194156 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_194156_-_1.jpeg",
+    "license": "CC SA 1.0",
+    "license_url": "https://creativecommons.org/licenses/sa/1.0/",
+    "illustrative": true
+  },
+  "ОПС-440007": {
+    "image": "assets/branches/ops-440007.webp",
+    "title": "Saint Petersburg Post Office 194223 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_194223_-_1.jpeg",
+    "license": "CC SA 1.0",
+    "license_url": "https://creativecommons.org/licenses/sa/1.0/",
+    "illustrative": true
+  },
+  "ОПС-440008": {
+    "image": "assets/branches/ops-440008.webp",
+    "title": "Saint Petersburg Post Office 194291 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_194291_-_1.jpeg",
+    "license": "CC SA 1.0",
+    "license_url": "https://creativecommons.org/licenses/sa/1.0/",
+    "illustrative": true
+  },
+  "ОПС-440011": {
+    "image": "assets/branches/ops-440011.webp",
+    "title": "Saint Petersburg Post Office 194292 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_194292_-_1.jpeg",
+    "license": "CC SA 1.0",
+    "license_url": "https://creativecommons.org/licenses/sa/1.0/",
+    "illustrative": true
+  },
+  "ОПС-442530": {
+    "image": "assets/branches/ops-442530.webp",
+    "title": "Saint Petersburg Post Office 194295 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_194295_-_1.jpeg",
+    "license": "CC SA 1.0",
+    "license_url": "https://creativecommons.org/licenses/sa/1.0/",
+    "illustrative": true
+  },
+  "ОПС-442960": {
+    "image": "assets/branches/ops-442960.webp",
+    "title": "Saint Petersburg Post Office 194352 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_194352_-_1.jpeg",
+    "license": "CC SA 1.0",
+    "license_url": "https://creativecommons.org/licenses/sa/1.0/",
+    "illustrative": true
+  },
+  "ОПС-442045": {
+    "image": "assets/branches/ops-442045.webp",
+    "title": "Saint Petersburg Post Office 194354 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_194354_-_1.jpeg",
+    "license": "CC SA 1.0",
+    "license_url": "https://creativecommons.org/licenses/sa/1.0/",
+    "illustrative": true
+  },
+  "ОПС-442890": {
+    "image": "assets/branches/ops-442890.webp",
+    "title": "Saint Petersburg Post Office 194356 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_194356_-_1.jpeg",
+    "license": "CC SA 1.0",
+    "license_url": "https://creativecommons.org/licenses/sa/1.0/",
+    "illustrative": true
+  },
+  "ОПС-442150": {
+    "image": "assets/branches/ops-442150.webp",
+    "title": "Saint Petersburg Post Office 195112 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_195112_-_1.jpeg",
+    "license": "CC SA 1.0",
+    "license_url": "https://creativecommons.org/licenses/sa/1.0/",
+    "illustrative": true
+  },
+  "ОПС-442680": {
+    "image": "assets/branches/ops-442680.webp",
+    "title": "Saint Petersburg Post Office 195196 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_195196_-_1.jpeg",
+    "license": "CC SA 1.0",
+    "license_url": "https://creativecommons.org/licenses/sa/1.0/",
+    "illustrative": true
+  },
+  "ОПС-442250": {
+    "image": "assets/branches/ops-442250.webp",
+    "title": "Saint Petersburg Post Office 195251 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_195251_-_1.jpeg",
+    "license": "CC SA 1.0",
+    "license_url": "https://creativecommons.org/licenses/sa/1.0/",
+    "illustrative": true
+  },
+  "ОПС-442060": {
+    "image": "assets/branches/ops-442060.webp",
+    "title": "Saint Petersburg Post Office 195252 - 1.jpeg",
+    "author": "Gone Postal",
+    "source": "https://commons.wikimedia.org/wiki/File:Saint_Petersburg_Post_Office_195252_-_1.jpeg",
+    "license": "CC SA 1.0",
+    "license_url": "https://creativecommons.org/licenses/sa/1.0/",
+    "illustrative": true
+  }
+}

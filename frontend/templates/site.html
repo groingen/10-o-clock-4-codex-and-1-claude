@@ -12,6 +12,13 @@
 {% macro property(label, value) -%}
 <div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
 {%- endmacro %}
+{% macro custom_value(item) -%}
+  {% if item.detail == 'boolean' %}{{ 'Да' if item.value else 'Нет' }}
+  {%- elif item.detail == 'date' %}{{ item.value[8:10] }}.{{ item.value[5:7] }}.{{ item.value[0:4] }}
+  {%- elif item.code == 'year' and item.detail == 'number' %}{{ item.value|int }}
+  {%- elif item.detail == 'number' %}{{ number(item.value,3) }}
+  {%- else %}{{ item.value }}{% endif %}
+{%- endmacro %}
 {% block body %}
 <a class="back" href="{{ url_for('sites') }}">‹ К реестру</a>
 {% call title_block(site.name, site.code ~ ', ' ~ site.type_name ~ ', ' ~ site.city) %}
@@ -20,15 +27,27 @@
 {% endcall %}
 <div class="overview-grid site-grid">
   <section class="panel"><h2>Паспорт объекта</h2>
-    <dl class="property-list site-properties">
+    <div class="site-passport{% if site.photo or photo_credit %} has-photo{% endif %}">
+    <div><dl class="property-list site-properties">
       {{ property('Адрес', site.city ~ ', ' ~ site.address|replace(' · демо','')) }}
       {{ property('Площадь', number(site.area,2) ~ ' м²') }}
       {{ property('Этажность', site.floors) }}
       {{ property('Режим', site.hours) }}
       {{ property('Ответственный', site.responsible) }}
-      {% for item in info if item.value is not none %}{{ property(item.name, ('Да' if item.value else 'Нет') if item.detail == 'boolean' else item.value) }}{% endfor %}
+      {% for item in info if item.value is not none %}{{ property(item.name, custom_value(item)) }}{% endfor %}
     </dl>
     {% if can('employee_view') %}<p class="add-detail"><a class="text-link" href="{{ url_for('employees', site=site.id) }}">Сотрудники отделения {{ icon('arrow') }}</a></p>{% endif %}
+    </div>
+    {% if site.photo or photo_credit %}
+    <figure class="site-photo">
+      <img src="{{ url_for('photo', site_id=site.id) if site.photo else url_for('static', filename=photo_credit.image) }}" alt="{{ 'Фасад почтового отделения' if photo_credit and photo_credit.illustrative else 'Фото: ' ~ site.name }}" width="640" height="480">
+      {% if photo_credit %}<figcaption>
+        <strong>{{ 'Иллюстративное фото' if photo_credit.illustrative else 'Фото отделения' }}</strong>
+        <span>{{ photo_credit.author }}. <a href="{{ photo_credit.source }}" title="Оригинал фотографии. В карточке показана уменьшенная копия.">Источник</a> · <a href="{{ photo_credit.license_url }}">{{ photo_credit.license }}</a></span>
+      </figcaption>{% endif %}
+    </figure>
+    {% endif %}
+    </div>
   </section>
   <section class="panel resource-panel">
     <div class="panel-title" data-report-part="resources-heading"><div><h2>Ресурсы объекта</h2><p>{{ month_label(opts.month) }}</p></div></div>
@@ -42,6 +61,42 @@
     </ul>
   </section>
 </div>
+<section class="panel section-space floor-plan" id="floor-plan" aria-labelledby="floor-plan-title">
+  <div class="panel-title"><div><h2 id="floor-plan-title">План отделения</h2>
+    {% if diagram %}<p>Условная схема · {{ floor }}-й этаж из {{ site.floors }} · около {{ number(diagram.area,1) }} м² на этаже</p>{% endif %}
+  </div>
+    {% if diagram and site.floors > 1 %}
+    <form method="get" action="{{ url_for('site_detail',site_id=site.id,_anchor='floor-plan') }}" class="filters floor-controls" aria-label="Выбор этажа">
+      {% for key,value in [('resource',opts.resource.code),('month',opts.month),('compare',opts.mode)] %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
+      <select name="floor" aria-label="Этаж">{% for level in range(1,site.floors+1) %}<option value="{{ level }}"{% if level == floor %} selected{% endif %}>Этаж {{ level }}</option>{% endfor %}</select>
+      <button type="submit" class="button secondary">Показать</button>
+    </form>
+    {% endif %}
+  </div>
+  {% if site.plan.endswith('.pdf') %}
+    <a class="button secondary plan-download" href="{{ url_for('site_plan',site_id=site.id) }}">{{ icon('download') }} Скачать план (PDF)</a>
+  {% elif site.plan %}
+    <a class="site-plan-image" href="{{ url_for('site_plan',site_id=site.id) }}" aria-label="Открыть план отделения в полном размере">
+      <img alt="План отделения, загруженный пользователем" src="{{ url_for('site_plan',site_id=site.id) }}" loading="lazy">
+    </a>
+  {% elif diagram %}
+    <div class="plan-layout">
+      <svg class="plan-diagram" viewBox="0 0 640 244" role="img" aria-label="Условное расположение зон. Названия и площади приведены рядом.">
+        {% for zone in diagram.zones %}
+          <g class="plan-zone plan-zone-{{ loop.index }}">
+            <rect x="{{ zone.x }}" y="{{ zone.y }}" width="{{ zone.w }}" height="{{ zone.h }}" rx="4"/>
+            <text x="{{ zone.x + zone.w/2 }}" y="{{ zone.y + zone.h/2 }}" dy=".35em" text-anchor="middle">{{ loop.index }}</text>
+          </g>
+        {% endfor %}
+      </svg>
+      <ol class="plan-zones">
+        {% for zone in diagram.zones %}<li><span class="plan-zone-number" aria-hidden="true">{{ loop.index }}</span><span>{{ zone.label }}</span><span class="mono">≈ {{ number(zone.area,1) }} м²</span></li>{% endfor %}
+      </ol>
+    </div>
+  {% else %}
+    <p class="table-note">План ещё не загружен.{% if can('sites') %} <a href="{{ url_for('edit_site',site_id=site.id,_anchor='site-attachments') }}">Загрузить план</a>{% endif %}</p>
+  {% endif %}
+</section>
 <div class="section-heading"><div><h2>Потребление объекта</h2><p>Разница накопительных показаний за месяц</p></div></div>
 {{ report_controls(opts, 'site') }}
 {% set reading = report.rows[0] %}

@@ -1,4 +1,5 @@
 import csv
+import hashlib
 import io
 import json
 import re
@@ -14,7 +15,7 @@ from zipfile import ZipFile
 from openpyxl import Workbook, load_workbook
 
 from server.app import create_app
-from server.db import connect, init_db
+from server.db import ROOT, connect, init_db
 from server.metrics import cents, deviation, month_usage
 
 
@@ -369,6 +370,88 @@ class EnergyAppTest(unittest.TestCase):
         self.assertEqual(readback.active.max_row, 98)
         readback.close()
 
+    def test_demo_photos_and_floor_plans_cover_every_seeded_site(self):
+        credits = json.loads((ROOT / "data/site_photos.json").read_text(encoding="utf-8"))
+        records = self.client.get("/api/v1/sites").json["items"]
+        self.assertEqual(len(records), 96)
+        self.assertEqual(set(credits), {row["code"] for row in records})
+        images = [ROOT / "frontend/static" / entry["image"] for entry in credits.values()]
+        self.assertEqual(len({hashlib.sha256(path.read_bytes()).digest() for path in images}), 96)
+        self.assertEqual(len({entry["source"] for entry in credits.values()}), 96)
+        for entry in credits.values():
+            self.assertTrue(entry["author"] and entry["license"] and entry["license_url"])
+        page = self.client.get("/sites/1?floor=2").get_data(as_text=True)
+        self.assertIn(credits["ЭК-001"]["image"], page)
+        self.assertIn("Иллюстративное фото", page)
+        self.assertIn("2-й этаж из 2", page)
+        self.assertIn("Комната персонала", page)
+
+    def test_site_media_migrates_and_custom_site_can_upload_its_own_plan(self):
+        with closing(connect(self.db)) as db, db:
+            db.execute("ALTER TABLE sites DROP COLUMN plan")
+            db.execute("ALTER TABLE sites DROP COLUMN demo_media")
+        init_db(self.db)
+        with closing(connect(self.db)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM sites WHERE demo_media=code").fetchone()[0], 96)
+        self.post("/role", role="admin")
+        data = dict(code="ЭК-NEW", name="Своё отделение", region="Москва", city="Москва",
+                    address="Новая, 1", area="240", floors="2", hours="Пн–пт 09:00–18:00",
+                    responsible="Тест", type_id="5")
+        bad = self.post("/sites/new", **data, photo=(io.BytesIO(b"\xff\xd8\xff"), "photo.jpg"),
+                        plan=(io.BytesIO(b"<svg></svg>"), "unsafe.svg"))
+        self.assertIn("формате PDF", bad.get_data(as_text=True))
+        self.assertEqual(list((self.db.parent / "photos").iterdir()), [])
+        new = self.post("/sites/new", **data)
+        self.assertEqual(new.status_code, 303)
+        page = self.client.get(new.location).get_data(as_text=True)
+        self.assertIn("План ещё не загружен", page)
+        self.assertNotIn("Условная схема ·", page)
+        pdf = b"%PDF-1.7 plan fixture"
+        saved = self.post(new.location + "/edit", **data, plan=(io.BytesIO(pdf), "floor.pdf"))
+        self.assertEqual(saved.status_code, 303)
+        response = self.client.get(new.location + "/plan")
+        self.assertEqual(response.data, pdf)
+        self.assertTrue(response.headers["Content-Disposition"].startswith("attachment"))
+        response.close()
+        self.post("/role", role="staff")
+        self.assertEqual(self.client.get(new.location + "/plan").status_code, 404)
+
+    def test_settings_adds_every_dictionary_and_all_custom_field_types(self):
+        self.post("/role", role="admin")
+        types = {"text": "Круглосуточно", "number": "12.75", "date": "2026-11-27", "boolean": "0"}
+        for kind, details in [
+            ("site_type", {"name": "Тестовый тип"}), ("asset_type", {"name": "Умный датчик"}),
+            ("resource", {"name": "Пар", "detail": "кг"}), ("work_type", {"name": "Профилактика"}),
+            *(("field", {"name": f"Параметр {kind}", "code": f"demo-{kind}", "field_type": kind}) for kind in types),
+        ]:
+            self.assertEqual(self.post("/settings", kind=kind, **details).status_code, 303)
+        with closing(connect(self.db)) as db:
+            type_id = db.execute("SELECT id FROM catalog WHERE name='Тестовый тип'").fetchone()[0]
+        result = self.post("/sites/new", code="ЭК-CAT", name="Справочники", region="Москва", city="Москва",
+                           address="Новая, 2", area="20.5", floors="1", hours="09:00–18:00",
+                           responsible="Проверка", type_id=type_id,
+                           **{f"attr_demo-{kind}": value for kind, value in types.items()})
+        self.assertEqual(result.status_code, 303)
+        site = self.client.get(result.location).get_data(as_text=True)
+        for label in ("Тестовый тип", "Умный датчик", "Пар", "Круглосуточно", "12,75", "27.11.2026", "<dd>Нет</dd>"):
+            self.assertIn(label, site)
+
+    def test_work_categories_filter_calendar_journal_and_reminders(self):
+        with closing(connect(self.db)) as db:
+            kinds = {row["code"]: row["id"] for row in db.execute("SELECT * FROM catalog WHERE kind='work_type'")}
+        for title, category, due in (
+            ("Уборка контрольная", "work-2", "2026-12-03"),
+            ("Ремонт контрольный", "work-4", "2026-12-03"),
+            ("Уборка с просрочкой", "work-2", "2026-11-26"),
+        ):
+            self.assertEqual(self.post("/works/new", site_id=1, type_id=kinds[category], title=title, due=due).status_code, 303)
+        page = self.client.get(f"/works?month=2026-12&category={kinds['work-2']}").get_data(as_text=True)
+        self.assertIn("Напоминания", page)
+        self.assertIn("Уборка с просрочкой", page)
+        self.assertIn("Уборка контрольная", page)
+        self.assertIn("Поверка приборов учёта", page)
+        self.assertNotIn("Ремонт контрольный", page)
+
     def test_work_create_close_and_region_scope(self):
         result = self.post("/works/new", site_id="1", type_id="11", title="Проверка режима", due="2026-11-27")
         self.assertEqual(result.status_code, 303)
@@ -543,7 +626,8 @@ class EnergyAppTest(unittest.TestCase):
         page = self.client.get('/analytics?month=2026-10&compare=year').get_data(as_text=True)
         self.assertIn('Причины изменения', page)
         self.assertIn('Стоимость отклонения', page)
-        self.assertNotIn('Потенциал экономии', page)
+        self.assertIn('Потенциал экономии до', page)
+        self.assertIn('при устранении всего перерасхода', page)
         self.assertIn('month=2026-10', page)
         exported = self.client.get('/analytics/export.csv?month=2026-10&compare=year')
         records = list(csv.DictReader(io.StringIO(exported.data.decode('utf-8-sig')), delimiter=';'))
@@ -551,6 +635,8 @@ class EnergyAppTest(unittest.TestCase):
         for row in report['rows']:
             bridge = row['cost_bridge']
             record = by_code[row['site']['code']]
+            if row['expected']:
+                self.assertEqual(float(record['Ориентир']), row['expected']['usage'] / 1000)
             if bridge:
                 self.assertEqual(float(record['Изменение стоимости ₽']), bridge['delta_cents'] / 100)
                 self.assertEqual(bridge['delta_cents'], sum(bridge[k] for k in ('volume_cents', 'tariff_cents', 'rounding_cents')))

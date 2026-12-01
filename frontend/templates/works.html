@@ -1,16 +1,37 @@
 {% extends 'base.html' %}
 {% from 'ui.html' import icon, month_picker, title_block, works_table with context %}
 {% block body %}
-{% call title_block('Работы и календарь', 'Планируйте уборки, проверки и обслуживание оборудования') %}
-{% if can('work') %}<a class="button primary" href="{{ url_for('work_new') }}" data-work-drawer>{{ icon('plus') }} Запланировать работу</a>{% endif %}
+{% call title_block('Работы и календарь', 'Уборка, техобслуживание, поверка приборов учёта и ремонт') %}
+{% if can('work') %}<a class="button primary" href="{{ url_for('work_new', type_id=selected_kind or none) }}" data-filter-context data-work-drawer>{{ icon('plus') }} Запланировать работу</a>{% endif %}
 {% endcall %}
 <form method="get" class="filters report-toolbar live-filters" data-auto-filter aria-label="Фильтры работ">
   {{ month_picker('works-month', selected_month, name='month') }}
   <select name="region" aria-label="Регион"><option value="">Все регионы</option>{% for region in opts.regions %}<option{% if opts.region == region %} selected{% endif %}>{{ region }}</option>{% endfor %}</select>
+  <select name="category" aria-label="Категория работ"><option value="">Все категории</option>{% for kind in work_types %}<option value="{{ kind.id }}"{% if selected_kind == kind.id|string %} selected{% endif %}>{{ kind.name }}</option>{% endfor %}</select>
   <select name="state" aria-label="Статус"><option value="">Все статусы</option>{% for key,label in states.items() %}<option value="{{ key }}"{% if selected_state == key %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
   <noscript><button class="button secondary" type="submit">Обновить</button></noscript>
 </form>
 <div data-filter-results>
+<section class="panel work-reminders" aria-labelledby="work-reminders-heading">
+  <div class="panel-title"><div><h2 id="work-reminders-heading">Напоминания</h2><p>Просроченные работы и сроки в ближайшие 7 дней</p></div>
+    {% if reminders %}<div class="work-reminder-counts">{% if overdue %}<span class="flag warn">Просрочено {{ overdue }}</span>{% endif %}{% if reminders|length > overdue %}<span class="flag neutral">Срок близко {{ reminders|length - overdue }}</span>{% endif %}</div>{% endif %}
+  </div>
+  {% if reminders %}
+  {%- macro reminder_row(item) -%}
+  <li><a href="{{ url_for('works', month=item.due[:7], region=opts.region or none, category=selected_kind or none, _anchor='work-' ~ item.id) }}">
+    <span><strong>{{ item.title }}</strong><small>{{ item.site_code }}, {{ item.kind }}</small></span>
+    <time class="mono" datetime="{{ item.due }}">{{ item.due[8:10] }}.{{ item.due[5:7] }}</time>
+  </a></li>
+  {%- endmacro -%}
+  {%- set upcoming = reminders|rejectattr('due','lt',now)|list -%}
+  {%- set late = reminders|selectattr('due','lt',now)|list|reverse|list -%}
+  {%- set preview = upcoming[:2] + late[:1] -%}
+  <ul class="work-reminder-list">{% for item in preview %}{{ reminder_row(item) }}{% endfor %}</ul>
+  {% if reminders|length > preview|length %}<details><summary>Ещё {{ reminders|length - preview|length }}</summary>
+    <ul class="work-reminder-list">{% for item in reminders if item not in preview %}{{ reminder_row(item) }}{% endfor %}</ul>
+  </details>{% endif %}
+  {% else %}<p class="table-note">Ближайших и просроченных работ нет.</p>{% endif %}
+</section>
 <section class="panel calendar-panel">
   <div class="panel-title"><div><h2>{{ month_label(selected_month) }}</h2><p>{{ work_count(rows|length) }} за месяц</p></div><a class="text-link" href="#work-list">Список работ {{ icon('arrow') }}</a></div>
   <div class="calendar" aria-label="Календарь работ">

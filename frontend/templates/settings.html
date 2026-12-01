@@ -5,9 +5,17 @@
 {% if not can('settings') %}<p class="notice info">{{ icon('info') }} Справочники и тарифы редактирует администратор. Здесь доступны используемые значения.</p>{% endif %}
 <div class="overview-grid settings-grid">
   <section class="panel">
-    <div class="panel-title"><div><h2>Справочники</h2><p>Типы объектов, работ, ресурсов и дополнительные поля</p></div></div>
+    <div class="panel-title"><div><h2>Справочники</h2><p>Добавленные значения сразу доступны в формах.</p></div></div>
+    {% set catalog_help = {
+      'site_type':'Тип объекта используется в паспорте, фильтрах и сравнении похожих отделений.',
+      'asset_type':'Тип можно выбрать при добавлении оборудования в паспорт отделения.',
+      'resource':'Ресурс с единицей измерения появится в показаниях и аналитике. Для расчёта стоимости задайте тариф ниже.',
+      'work_type':'Категория появится в форме работы и фильтре календаря.',
+      'field':'Поля появляются в форме отделения. Доступны текст, число, дата и да / нет.'
+    } %}
     {% for key, values in items.items() %}
-    <details class="catalog-line"{% if key == 'resource' %} open{% endif %}><summary>{{ kinds[key] }} <span>{{ values|length }}</span></summary>
+    <details class="catalog-line" id="catalog-{{ key }}"{% if key == catalog_form.kind %} open{% endif %}><summary>{{ kinds[key] }} <span>{{ values|length }}</span></summary>
+      <div class="catalog-help"><p>{{ catalog_help[key] }}</p>{% if can('settings') %}<a class="text-link" href="{{ url_for('settings',catalog=key,_anchor='add-catalog') }}">{{ icon('plus') }} Добавить</a>{% endif %}</div>
       <ul>{% for item in values %}<li><strong>{{ item.name }}</strong><small>{{ item.code }}{% if item.detail %}, {{ field_types.get(item.detail,item.detail) }}{% endif %}</small>
         {% if can('settings') %}<details><summary>Переименовать</summary><form method="post" class="filters">
           <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kind" value="{{ key }}"><input type="hidden" name="item_id" value="{{ item.id }}"><input type="hidden" name="code" value="{{ item.code }}"><input type="hidden" name="detail" value="{{ item.detail }}"><input type="hidden" name="field_type" value="{{ item.detail }}">
@@ -16,14 +24,17 @@
       </li>{% else %}<li>Элементов пока нет.</li>{% endfor %}</ul>
     </details>{% endfor %}
   </section>
-  {% if can('settings') %}<form class="panel form-panel" method="post" data-catalog-form>
+  {% if can('settings') %}<form class="panel form-panel" method="post" id="add-catalog" data-catalog-form>
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <h2>Добавить элемент</h2>
-    <label class="field"><span>Справочник</span><select name="kind" required data-catalog-kind>{% for key,label in kinds.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></label>
-    {{ field('Код латиницей','code',placeholder='example') }}
-    {{ field('Отображаемое название','name') }}
-    <label class="field" data-for-kind="resource"><span>Единица измерения</span><input name="detail" placeholder="м³"></label>
-    <label class="field" data-for-kind="field"><span>Тип поля</span><select name="field_type">{% for key,label in field_types.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></label>
+    <label class="field"><span>Справочник</span><select name="kind" required data-catalog-kind>{% for key,label in kinds.items() %}<option value="{{ key }}"{% if key == catalog_form.kind %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+    {{ field('Название','name',catalog_form.get('name','')) }}
+    <label class="field" data-for-kind="resource"><span>Единица измерения</span><input name="detail" placeholder="м³" value="{{ catalog_form.get('detail','') }}"></label>
+    <label class="field" data-for-kind="field"><span>Тип параметра</span><select name="field_type">{% for key,label in field_types.items() %}<option value="{{ key }}"{% if key == catalog_form.get('field_type') %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+    <details class="catalog-code"{% if catalog_form.get('code') %} open{% endif %}><summary>Указать код для импорта</summary>
+      {{ field('Код латиницей','code',catalog_form.get('code',''),required=false,placeholder='service-date',attrs='maxlength="45"') }}
+      <p class="table-note">Если поле пустое, код присвоится автоматически.</p>
+    </details>
     <button class="button primary">Добавить в справочник</button>
   </form>{% else %}
   <section class="panel data-panel"><h2>Как устроены демоданные</h2><p>Показания и эксплуатационные параметры сгенерированы. Для трёх регионов названия и индексы отделений взяты из открытого справочника Почты.</p><p>{{ number(profile.postal_rows) }} строк справочника Почты, {{ number(profile.bdg_buildings) }} зданий BDG2, {{ number(profile.dgs_orders) }} заявок DGS</p><a href="{{ url_for('openapi') }}">Открыть описание API</a></section>

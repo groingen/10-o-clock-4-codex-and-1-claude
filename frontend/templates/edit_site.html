@@ -17,7 +17,11 @@
     {{ field('Этажность','floors',form.get('floors',1),type='number',attrs='min="1" max="200"') }}
     {{ field('Режим работы','hours',form.get('hours',''),placeholder='Пн–пт 09:00–17:00') }}
     {{ field('Ответственный','responsible',form.get('responsible','')) }}
-    <label class="field"><span>Фото, до 3 МБ</span><input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>
+  </div>
+  <h2 id="site-attachments">Фото и план</h2>
+  <div class="form-grid">
+    <label class="field"><span>Фото отделения</span><input type="file" name="photo" accept="image/jpeg,image/png,image/webp" aria-describedby="site-photo-help"><small id="site-photo-help">JPEG, PNG или WebP до 3 МБ.{% if site and site.photo %} Фото уже загружено.{% endif %}</small></label>
+    <label class="field"><span>План отделения</span><input type="file" name="plan" accept="application/pdf,image/jpeg,image/png,image/webp" aria-describedby="site-plan-help"><small id="site-plan-help">PDF, JPEG, PNG или WebP до 3 МБ.{% if site and site.plan %} План уже загружен.{% else %} Можно добавить позже.{% endif %}</small></label>
   </div>
   {% if fields %}<h2>Дополнительные параметры</h2><div class="form-grid">
     {% for item in fields %}

@@ -19,7 +19,7 @@ BASE_RESOURCES = (
     ("gas", "Газ", "м³"),
 )
 SITE_LABELS = ("Городское отделение", "Районное отделение", "Малое отделение")
-WORK_LABELS = ("Техническое обслуживание", "Уборка", "Поверка", "Ремонт")
+WORK_LABELS = ("Техническое обслуживание", "Уборка", "Поверка приборов учёта", "Ремонт")
 
 
 def months_between(start, end):
@@ -71,6 +71,19 @@ def init_db(path, with_demo=True):
         conn.execute("PRAGMA journal_mode=WAL")
         conn.executescript((ROOT / "server/schema.sql").read_text(encoding="utf-8"))
         with mutation(conn):
+            site_columns = {column["name"] for column in conn.execute("PRAGMA table_info(sites)")}
+            if "plan" not in site_columns:
+                conn.execute("ALTER TABLE sites ADD COLUMN plan TEXT NOT NULL DEFAULT ''")
+            if "demo_media" not in site_columns:
+                conn.execute("ALTER TABLE sites ADD COLUMN demo_media TEXT NOT NULL DEFAULT ''")
+                if with_demo:
+                    with (ROOT / "data/post_offices.csv").open(encoding="utf-8", newline="") as file:
+                        codes = [(f"ОПС-{row['index']}", f"Индекс {row['index']}") for row in csv.DictReader(file)]
+                    conn.executemany("UPDATE sites SET demo_media=code WHERE code=? AND address=?", codes)
+                    conn.executemany("UPDATE sites SET demo_media=code WHERE code=? AND address LIKE '% · демо'",
+                                     ((f"ЭК-{serial:03d}",) for serial in range(1, 49)))
+            conn.execute("""UPDATE catalog SET name='Поверка приборов учёта'
+                            WHERE kind='work_type' AND code='work-3' AND name='Поверка'""")
             rating_columns = {column["name"] for column in conn.execute("PRAGMA table_info(advice_ratings)")}
             if "feedback_month" not in rating_columns:
                 conn.execute("ALTER TABLE advice_ratings ADD COLUMN feedback_month TEXT")
@@ -154,11 +167,11 @@ def seed_demo(conn, extended=False):
             area = round(max(45, min(780, office_area * (0.21, 0.13, 0.055)[size] * rng.uniform(0.63, 1.32))))
             serial = r * 16 + n + 1
             inserted = conn.execute(
-                """INSERT INTO sites(code,name,region,city,address,area,floors,hours,responsible,type_id,attributes)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(code) DO NOTHING""",
+                """INSERT INTO sites(code,name,region,city,address,area,floors,hours,responsible,type_id,attributes,demo_media)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(code) DO NOTHING""",
                 (code, name, region, city, address,
                  area, 2 if size == 0 else 1, "Пн–сб 09:00–19:00" if size != 2 else "Пн–пт 09:00–17:00",
-                 manager, type_ids[size], json.dumps({"year": rng.randrange(1984, 2019), "accessible": size != 2})),
+                 manager, type_ids[size], json.dumps({"year": rng.randrange(1984, 2019), "accessible": size != 2}), code),
             )
             if not inserted.rowcount:
                 continue

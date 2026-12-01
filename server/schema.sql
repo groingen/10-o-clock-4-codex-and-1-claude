@@ -20,6 +20,8 @@ CREATE TABLE IF NOT EXISTS sites (
     responsible TEXT NOT NULL,
     type_id INTEGER NOT NULL REFERENCES catalog(id),
     photo TEXT NOT NULL DEFAULT '',
+    plan TEXT NOT NULL DEFAULT '',
+    demo_media TEXT NOT NULL DEFAULT '',
     attributes TEXT NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS sites_region_type ON sites(region, type_id);

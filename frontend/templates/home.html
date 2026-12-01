@@ -125,7 +125,7 @@
         <a class="text-link" href="{{ analysis }}">Все отклонения {{ icon('arrow') }}</a>
       </header>
       <p class="queue-savings flag neutral" data-queue-savings{% if not priced_signals %} hidden{% endif %}>
-        Стоимость отклонений <strong data-queue-savings-value>≈{{ number((priced_signals|sum + 50) // 100) }} ₽ за период</strong>
+        Потенциал экономии <strong data-queue-savings-value>≈{{ number((priced_signals|sum + 50) // 100) }} ₽ за период</strong>
       </p>
       <ul class="queue-list" data-queue tabindex="-1" aria-label="Очередь проверок">
         {% for item in pending_signals %}

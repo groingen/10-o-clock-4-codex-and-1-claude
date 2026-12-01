@@ -20,6 +20,7 @@ from .imports import COLUMNS, EXTRA_COLUMNS, InputError, as_date, as_month, as_n
 from .metrics import summary, work_effects
 from .ocr import OcrBusy, OcrUnavailable, WaterMeterOCR
 from .scenarios import compare_scenarios
+from .site_media import MAX_SITE_FILE, demo_floor_plan, load_photo_credits, store_site_file
 from .telemetry import telemetry
 
 ROLES = {
@@ -39,8 +40,8 @@ PERMISSIONS = {
     "settings": {"admin"},
 }
 KINDS = {
-    "site_type": "Типы объектов", "resource": "Ресурсы", "asset_type": "Оборудование",
-    "work_type": "Виды работ", "field": "Поля карточки",
+    "site_type": "Типы объектов", "asset_type": "Оборудование", "resource": "Ресурсы",
+    "work_type": "Категории работ", "field": "Пользовательские параметры",
 }
 STATES = {"planned": "Запланировано", "progress": "В работе", "done": "Выполнено"}
 FIELD_TYPES = {"text": "Текст", "number": "Число", "date": "Дата", "boolean": "Да / нет"}
@@ -94,7 +95,7 @@ def entity(kind, value):
 
 
 def site_scope():
-    sql = "SELECT s.*, c.name AS type_name FROM sites AS s JOIN catalog AS c ON s.type_id=c.id"
+    sql = "SELECT s.*, c.name AS type_name, c.code AS type_code FROM sites AS s JOIN catalog AS c ON s.type_id=c.id"
     if g.role == "staff":
         return list(get_db().execute(sql + " WHERE s.id=?", (DEMO_STAFF_SITE_ID,)))
     if g.role == "regional":
@@ -266,10 +267,12 @@ def reading_feedback(site_id, resource, month):
 
 def table_data(report, resource):
     header = ["Отделение", "Код", "Регион", "Период", "Ресурс", "Ед.", "Потребление",
-              "Стоимость ₽", "На м²", "На посетителя", "Период сравнения", "Изменение %", "Изменение на день %", "Эффект объёма ₽", "Эффект тарифа ₽", "Округление ₽", "Изменение стоимости ₽"]
+              "Стоимость ₽", "На м²", "На посетителя", "Период сравнения", "Изменение %", "Изменение на день %", "Эффект объёма ₽", "Эффект тарифа ₽", "Округление ₽", "Изменение стоимости ₽",
+              "Ориентир", "Отклонение от ориентира %", "Стоимость перерасхода ₽"]
     rows = []
     for row in report["rows"]:
         site, current = row["site"], row["now"]
+        expected, delta = row["expected"], row["deviation"]
         rows.append([site["name"], site["code"], site["region"], report["month"], resource["name"], resource["detail"],
                      current["usage"] / 1000 if current["usage"] is not None else None,
                      current["cents"] / 100 if current["cents"] is not None else None,
@@ -278,7 +281,10 @@ def table_data(report, resource):
                      report["previous_month"], round(row["change"], 2) if row["change"] is not None else None,
                      round(row["daily_change"], 2) if row["daily_change"] is not None else None,
                      *[row["cost_bridge"][key] / 100 if row["cost_bridge"] else None
-                       for key in ("volume_cents", "tariff_cents", "rounding_cents", "delta_cents")]])
+                       for key in ("volume_cents", "tariff_cents", "rounding_cents", "delta_cents")],
+                     expected["usage"] / 1000 if expected else None,
+                     round(delta["percent"], 2) if delta and delta["percent"] is not None else None,
+                     delta["cents"] / 100 if delta and delta["cents"] is not None and delta["excess"] > 0 else None])
     return header, rows
 
 
@@ -310,21 +316,6 @@ def spreadsheet_response(header, rows, fmt, filename):
                      mimetype="text/csv", as_attachment=True)
 
 
-def save_photo(upload, directory):
-    if upload is None or not upload.filename:
-        return None
-    data = upload.read(3_000_001)
-    if len(data) > 3_000_000:
-        raise InputError("Фото должно быть меньше 3 МБ.")
-    ext = ("jpg" if data.startswith(b"\xff\xd8\xff") else "png" if data.startswith(b"\x89PNG\r\n\x1a\n")
-           else "webp" if data[:4] == b"RIFF" and data[8:12] == b"WEBP" else None)
-    if ext is None:
-        raise InputError("Выберите фото формата JPEG, PNG или WebP.")
-    path = directory / f"{secrets.token_hex(16)}.{ext}"
-    path.write_bytes(data)
-    return path
-
-
 def create_app(config=None):
     app = Flask(__name__, template_folder=str(ROOT / "frontend/templates"), static_folder=str(ROOT / "frontend/static"))
     base = Path(os.getenv("ENERGY_DATA_DIR", ROOT / "instance"))
@@ -343,6 +334,7 @@ def create_app(config=None):
         raise ValueError("ENERGY_REVIEW_THRESHOLDS должен задавать доли превышения от 0 до 1 по кодам ресурсов.")
     app.config["REVIEW_THRESHOLDS"] = thresholds
     app.extensions["water_meter_ocr"] = WaterMeterOCR(Path(app.config["DATABASE"]).parent / "ocr")
+    photo_credits = load_photo_credits(ROOT)
     Path(app.config["DATABASE"]).parent.mkdir(parents=True, exist_ok=True)
     Path(app.config["UPLOAD_DIR"]).mkdir(parents=True, exist_ok=True)
     if not app.config["SECRET_KEY"]:
@@ -377,6 +369,9 @@ def create_app(config=None):
                 and can("advice_rating") and "advice_rater" not in session):
             session["advice_rater"] = secrets.token_urlsafe(24)
         if request.method == "POST":
+            if request.endpoint == "edit_site":
+                require_permission("sites")
+                request.max_content_length = 2 * MAX_SITE_FILE + 256_000
             token = request.headers.get("X-CSRF-Token") or request.form.get("csrf", "")
             if not hmac.compare_digest(str(token), session["_csrf"]):
                 abort(400, description="Срок действия формы истёк. Обновите страницу.")
@@ -516,16 +511,20 @@ def create_app(config=None):
         opts = query_options([site])
         opts["filtered"] = [site]
         report, visuals = chart_report(opts, site_scope(), compare_peers=True)
-        info = [{"name": item["name"], "detail": item["detail"], "value": json.loads(site["attributes"]).get(item["code"])}
-                for item in catalog("field")]
+        attributes = json.loads(site["attributes"])
+        info = [dict(item, value=attributes.get(item["code"])) for item in catalog("field")]
         assets = list(get_db().execute(
             """SELECT a.*, c.name AS kind FROM assets a JOIN catalog c ON c.id=a.type_id
                WHERE site_id=? ORDER BY a.id""", (site_id,)))
         history = list(get_db().execute(
             """SELECT r.*, c.name AS resource, c.detail AS unit FROM readings r JOIN catalog c ON c.id=r.resource_id
                WHERE site_id=? AND resource_id=? ORDER BY month DESC LIMIT 12""", (site_id, opts["resource"]["id"])))
+        floor = min(site["floors"], max(1, request.args.get("floor", 1, type=int)))
+        diagram = demo_floor_plan(site["area"], site["floors"], site["type_code"], floor) if site["demo_media"] and not site["plan"] else None
+        photo_credit = photo_credits.get(site["demo_media"]) if not site["photo"] else None
         return render_template("site.html", title=site["name"], site=site, opts=opts, report=report, visuals=visuals,
-                               info=info, assets=assets, history=history, works=moments([site]), asset_types=catalog("asset_type"))
+                               info=info, assets=assets, history=history, works=moments([site]), asset_types=catalog("asset_type"),
+                               photo_credit=photo_credit, floor=floor, diagram=diagram)
 
     @app.get("/sites/<int:site_id>/photo")
     def photo(site_id):
@@ -533,6 +532,15 @@ def create_app(config=None):
         if not site["photo"]:
             abort(404)
         return send_from_directory(app.config["UPLOAD_DIR"], site["photo"])
+
+    @app.get("/sites/<int:site_id>/plan")
+    def site_plan(site_id):
+        site = visible_site(site_id)
+        if not site["plan"]:
+            abort(404)
+        return send_from_directory(app.config["UPLOAD_DIR"], site["plan"],
+                                   as_attachment=site["plan"].endswith(".pdf"),
+                                   download_name=f"План отделения{Path(site['plan']).suffix}")
 
     @app.route("/sites/new", methods=["GET", "POST"])
     @app.route("/sites/<int:site_id>/edit", methods=["GET", "POST"])
@@ -544,7 +552,9 @@ def create_app(config=None):
         attrs = json.loads(existing["attributes"]) if existing else {}
         if request.method == "POST":
             form = request.form.to_dict()
-            photo_path = None
+            directory = Path(app.config["UPLOAD_DIR"])
+            uploads = {}
+            committed = False
             try:
                 for field in fields:
                     key = field["code"]
@@ -574,25 +584,35 @@ def create_app(config=None):
                     site_type["id"],
                 )
                 db = get_db()
+                for field in ("photo", "plan"):
+                    uploads[field] = store_site_file(request.files.get(field), directory, plan=field == "plan")
                 with mutation(db):
                     existing = visible_site(site_id) if site_id else None
-                    old_photo = existing["photo"] if existing else ""
-                    photo_path = save_photo(request.files.get("photo"), Path(app.config["UPLOAD_DIR"]))
-                    values += (photo_path.name if photo_path else old_photo, json.dumps(attrs, ensure_ascii=False))
+                    previous = {field: existing[field] if existing else "" for field in uploads}
+                    values += (*(path.name if path else previous[field] for field, path in uploads.items()),
+                               json.dumps(attrs, ensure_ascii=False))
                     if site_id:
                         db.execute("""UPDATE sites SET code=?,name=?,region=?,city=?,address=?,area=?,floors=?,hours=?,
-                                      responsible=?,type_id=?,photo=?,attributes=? WHERE id=?""", (*values, site_id))
+                                      responsible=?,type_id=?,photo=?,plan=?,attributes=? WHERE id=?""", (*values, site_id))
                     else:
                         site_id = db.execute("""INSERT INTO sites(code,name,region,city,address,area,floors,hours,
-                                     responsible,type_id,photo,attributes) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""", values).lastrowid
-                if photo_path and old_photo:
-                    (Path(app.config["UPLOAD_DIR"]) / old_photo).unlink(missing_ok=True)
+                                     responsible,type_id,photo,plan,attributes) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""", values).lastrowid
+                committed = True
+                for field, old_file in previous.items():
+                    if uploads[field] and old_file:
+                        try:
+                            (directory / old_file).unlink(missing_ok=True)
+                        except OSError:
+                            current_app.logger.warning("Could not remove replaced site file: %s", old_file)
                 flash("Карточка отделения сохранена.", "success")
                 return redirect(url_for("site_detail", site_id=site_id), code=303)
             except (InputError, sqlite3.IntegrityError) as exc:
-                if photo_path:
-                    photo_path.unlink(missing_ok=True)
                 flash("Такой код отделения уже существует." if isinstance(exc, sqlite3.IntegrityError) else str(exc), "error")
+            finally:
+                if not committed:
+                    for path in uploads.values():
+                        if path:
+                            path.unlink(missing_ok=True)
         return render_template("edit_site.html", title="Редактировать отделение" if existing else "Новое отделение",
                                site=existing, form=form, attrs=attrs, fields=fields, types=catalog("site_type"))
 
@@ -754,11 +774,19 @@ def create_app(config=None):
         except InputError:
             month = date.today().strftime("%Y-%m")
         active_state = request.args.get("state", "")
+        work_types = catalog("work_type")
+        selected_kind = next((str(kind["id"]) for kind in work_types if str(kind["id"]) == request.args.get("category")), "")
         entries = moments(opts["filtered"])
+        if selected_kind:
+            entries = [work for work in entries if str(work["type_id"]) == selected_kind]
+        today = date.today()
+        horizon = (today + timedelta(days=7)).isoformat()
+        reminders = [work for work in entries if work["state"] != "done" and work["due"] <= horizon]
+        overdue = sum(work["due"] < today.isoformat() for work in reminders)
         entries = [w for w in entries if w["due"].startswith(month) and (not active_state or w["state"] == active_state)]
         resources = catalog("resource")
         units = {resource["id"]: resource["detail"] for resource in resources}
-        effects = work_effects(get_db(), sites, resources, entries, date.today(),
+        effects = work_effects(get_db(), sites, resources, entries, today,
                                review_thresholds=app.config["REVIEW_THRESHOLDS"])
         for work in entries:
             work["effect"] = effects.get(work["id"])
@@ -766,7 +794,8 @@ def create_app(config=None):
         year, month_no = map(int, month.split("-"))
         by_day = {d: [w for w in entries if int(w["due"][-2:]) == d] for d in range(1, 32)}
         return render_template("works.html", title="Работы и календарь", rows=entries, opts=opts,
-                               selected_month=month, selected_state=active_state, grid=monthcalendar(year, month_no), by_day=by_day)
+                               selected_month=month, selected_state=active_state, grid=monthcalendar(year, month_no), by_day=by_day,
+                               work_types=work_types, selected_kind=selected_kind, reminders=reminders, overdue=overdue)
 
     @app.route("/works/new", methods=["GET", "POST"])
     @app.route("/works/<int:work_id>/edit", methods=["GET", "POST"])
@@ -805,7 +834,8 @@ def create_app(config=None):
                 signal = signal_for_work(db, site, resources, alert_month, resource["id"], sites)
                 if signal is None:
                     abort(404)
-        form = dict(job) if job else {"site_id": request.args.get("site", ""), "title": request.args.get("title", "")[:120],
+        form = dict(job) if job else {"site_id": request.args.get("site", ""), "type_id": request.args.get("type_id", ""),
+                "title": request.args.get("title", "")[:120],
                 "description": request.args.get("detail", "")[:300], "due": request.args.get("due", date.today().isoformat())}
         if signal:
             form["contractor"] = "Бригада № 2"
@@ -915,9 +945,12 @@ def create_app(config=None):
 
     @app.route("/settings", methods=["GET", "POST"])
     def settings():
+        catalog_form = {"kind": request.args.get("catalog", "resource")}
         if request.method == "POST":
             require_permission("settings")
             editing_tariff = request.form.get("action") == "tariff"
+            if not editing_tariff and not request.form.get("item_id"):
+                catalog_form = request.form.to_dict()
             try:
                 db = get_db()
                 with mutation(db):
@@ -934,7 +967,9 @@ def create_app(config=None):
                         kind = request.form.get("kind")
                         if kind not in KINDS:
                             raise InputError("Выберите справочник.")
-                        code = required(request.form.get("code"), "код", 45).lower()
+                        code = optional(request.form.get("code"), "код", 45).lower()
+                        if not code:
+                            code = f"{kind.replace('_', '-')}-{secrets.token_hex(4)}"
                         if not re.fullmatch(r"[a-z][a-z0-9_-]*", code):
                             raise InputError("Код начинается с латинской буквы и содержит только латиницу, цифры, дефис или _.")
                         name = required(request.form.get("name"), "название", 100)
@@ -952,17 +987,20 @@ def create_app(config=None):
                         else:
                             db.execute("INSERT INTO catalog(kind,code,name,detail) VALUES (?,?,?,?)", (kind, code, name, detail))
                 flash("Настройки сохранены.", "success")
-                return redirect(url_for("settings", _anchor="tariffs" if editing_tariff else None), code=303)
+                target = url_for("settings", _anchor="tariffs") if editing_tariff else url_for("settings", catalog=kind, _anchor=f"catalog-{kind}")
+                return redirect(target, code=303)
             except (InputError, sqlite3.IntegrityError) as exc:
                 flash("Такой код уже используется в справочнике." if isinstance(exc, sqlite3.IntegrityError) else str(exc), "error")
         profile = json.loads((ROOT / "data/calibration.json").read_text(encoding="utf-8"))
         items = {kind: catalog(kind) for kind in KINDS}
+        if catalog_form.get("kind") not in KINDS:
+            catalog_form["kind"] = "resource"
         opts = query_options(site_scope())
         tariffs = [row for row in get_db().execute("""SELECT t.*, c.name AS resource, c.detail AS unit
                      FROM tariffs t JOIN catalog c ON c.id=t.resource_id ORDER BY region, resource_id,start_month DESC""")
                    if row["region"] in opts["regions"]]
         return render_template("settings.html", title="Настройки", profile=profile, items=items,
-                               opts=opts, tariffs=tariffs)
+                               opts=opts, tariffs=tariffs, catalog_form=catalog_form)
 
     @app.get("/api/v1/sites")
     def api_sites():

@@ -177,8 +177,8 @@
 <div class="metric"><span class="metric-top">{{ label }}</span><strong{% if roll %} data-roll="{{ roll }}"{% endif %}>{{ value }}</strong>{% if aux %}<small>{{ aux }}</small>{% endif %}</div>
 {%- endmacro %}
 
-{% macro signal_delta(item) -%}
-  {% if item.percent is not none %}+{{ number(item.percent,1) }}%{% else %}+{{ number(item.excess/1000,3) }} {{ item.resource.detail }}{% endif %}
+{% macro signal_delta(item, unit=none) -%}
+  {% if item.percent is not none %}+{{ number(item.percent,1) }}%{% else %}+{{ number(item.excess/1000,3) }} {{ unit or item.resource.detail }}{% endif %}
 {%- endmacro %}
 
 {% macro signal_advice(item) -%}
@@ -194,14 +194,17 @@
 
 {% macro signal_effect(item) -%}
 <div class="signal-effect">
-  {% if item.cents is not none %}
-  <p>Превышение по текущему тарифу: <strong>{{ number(item.cents/100,2) }} ₽</strong>.</p>
+  {% if item.cents is not none and item.cents > 0 %}
+  <p><strong>Потенциал экономии до {{ number(item.cents/100,2) }} ₽</strong> за {{ month_label(item.month)|lower }} при устранении всего перерасхода.</p>
+  {% elif item.cents is not none %}
+  <p>Потенциал по действующему тарифу: <strong>0 ₽</strong>.</p>
   {% else %}
   <p>Для оценки отклонения в рублях нужен тариф.</p>
   {% endif %}
-  <p>Для оценки окупаемости нужны стоимость меры и данные о её эффекте. После работы проверьте первый полный сопоставимый месяц.</p>
-  {% if 'heating_degree_days' in item.economics.missing_data %}<p>Данные о погоде неполные для сравнения.</p>{% endif %}
-  {% if 'attendance' in item.economics.missing_data %}<p>Нет положительной посещаемости за период.</p>{% endif %}
+  <p>Сначала подтвердите причину. Для проверки эффекта снимите показания за первый полный месяц после работы и сравните расход с поправкой на условия.</p>
+  {% if item.resource.code == 'water' %}<p>Для поиска утечки снимите контрольные показания после закрытия и до открытия. Режим отделения: {{ item.site.hours }}.</p>{% endif %}
+  {% if 'heating_degree_days' in item.economics.missing_data %}<p>Для точного сравнения по теплу нужны градусо-сутки.</p>{% endif %}
+  {% if 'attendance' in item.economics.missing_data %}<p>Нет данных о посещаемости за период.</p>{% endif %}
   {% if 'actual_working_days' in item.economics.missing_data %}<p>Фактические рабочие дни за период не внесены.</p>{% endif %}
 </div>
 {%- endmacro %}
