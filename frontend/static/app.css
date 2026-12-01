@@ -428,20 +428,6 @@ td.numeric { font-size: 11px; }
 }
 .site-properties :is(dt,dd) { border-bottom: 0; }
 .add-detail { margin-top: 12px; font-size: 12px; }
-.passport-panel { container-type: inline-size; }
-.passport-content { display: grid; grid-template-columns: minmax(0, 1fr) minmax(128px, .57fr); align-items: start; gap: 16px; }
-.passport-photo { min-width: 0; margin: 9px 0 0; }
-.passport-photo a:has(img) { display: block; border-radius: var(--sub-radius); }
-.passport-photo img {
-  display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover;
-  border: 1px solid var(--line); border-radius: var(--sub-radius); background: var(--recess);
-}
-.passport-photo figcaption { margin-top: 6px; color: var(--muted); font: 400 var(--type-meta)/1.4 var(--type); }
-.passport-photo figcaption a { color: inherit; text-decoration: underline; }
-@container (max-width: 420px) {
-  .passport-content { grid-template-columns: minmax(0, 1fr); }
-  .passport-photo { max-width: 260px; margin-top: 0; }
-}
 .resource-summary { list-style: none; padding: 0; }
 .resource-summary li { border-top: 1px solid var(--line); }
 .resource-summary a { display: grid; grid-template-columns: minmax(0, 1fr) 48px minmax(45px, auto); gap: 8px; align-items: center; min-height: 38px; padding: 5px 0; font-size: 12px; }

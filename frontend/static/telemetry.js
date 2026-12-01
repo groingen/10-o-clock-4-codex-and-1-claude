@@ -224,7 +224,7 @@ function drawAnomalies(root, layout, peaks, index) {
   if (!peaks.has(index)) return;
   const point = layout.points[index];
   const tag = point.peakSite && point.peakPercent != null ? `${point.peakSite} ${percentages.format(point.peakPercent)}%`
-    : point.anomalyTag ? `${point.anomalyTag} Перерасход` : 'Перерасход в отделениях';
+    : point.anomalyTag ? `${point.anomalyTag} Выше ориентира` : 'Отклонения в отделениях';
   const peakX = layout.x(index);
   const { y, height } = anomalyPill;
   const callout = svg(markers, 'g', { class: 'chart-callout' });
@@ -232,7 +232,7 @@ function drawAnomalies(root, layout, peaks, index) {
   const pill = svg(callout, 'rect', { y, height, rx: height / 2, class: 'chart-annotation-pill' });
   const dot = svg(callout, 'circle', { cy: y + height / 2, r: 2.6, class: 'chart-annotation-dot' });
   const label = svg(callout, 'text', { y: y + height / 2, dy: '.35em', class: 'chart-annotation' });
-  fitLabels([{ label, text: tag, compact: 'Перерасход' }], layout.width - 34);
+  fitLabels([{ label, text: tag, compact: 'Выше ориентира' }], layout.width - 34);
   const width = Math.ceil(label.getComputedTextLength()) + 26;
   const x = Math.max(4, Math.min(layout.width - width - 4, peakX - width / 2));
   pill.setAttribute('x', x);
@@ -545,6 +545,7 @@ class TelemetryChart {
     const lines = [];
     if (ridge) {
       for (const stream of this.data.resourceStreams) lines.push([stream.name, tooltipValue(stream.points[index].value, stream)]);
+      lines.push(['Выборка', 'Постоянная для каждого ресурса']);
     } else if (point.isReference) {
       lines.push(['Сезонный ориентир', tooltipValue(point.value, this.stream)], ['Исходный месяц', monthLabel(point.sourceMonth)]);
     } else {
@@ -552,7 +553,8 @@ class TelemetryChart {
       if (point.baseline !== null) lines.push(['Ориентир', tooltipValue(point.baseline, this.stream)]);
       if (point.deltaPercent !== null) lines.push(['К ориентиру', percentages.format(point.deltaPercent) + '%']);
       if (point.cost !== null) lines.push(['Начислено', rubles.format(point.cost) + ' ₽' + (point.priced < point.count ? ' (неполный охват)' : '')]);
-      if (point.anomalyCount) lines.push(['Перерасход', point.anomalyTag || 'Отделений: ' + point.anomalyCount]);
+      lines.push(['Отделений на графике', String(point.count)]);
+      if (point.anomalyCount) lines.push(['Выше ориентира', point.anomalyTag || 'Отделений: ' + point.anomalyCount]);
     }
     if (index === this.selected) this.slider.setAttribute('aria-valuetext', [month, ...lines.map(([key, value]) => key + ' ' + value)].join('. '));
     if (!show) {
@@ -567,7 +569,7 @@ class TelemetryChart {
       title.textContent = key;
       const data = document.createElement('dd');
       data.textContent = value;
-      if (key === 'Перерасход') data.classList.add('technical-alert');
+      if (key === 'Выше ориентира') data.classList.add('technical-alert');
       details.append(title, data);
     }
     this.tooltip.element.replaceChildren(heading, details);
@@ -587,7 +589,7 @@ function sparkBarcode(container, points) {
   const width = points.length * 10;
   const recent = points.at(-1);
   const label = container.dataset.label + '. ' + (recent
-    ? monthLabel(recent.month) + ', ' + quantity(recent.value, container.dataset.unit) + (recent.anomaly ? ', перерасход' : '')
+    ? monthLabel(recent.month) + ', ' + quantity(recent.value, container.dataset.unit) + (recent.anomaly ? ', выше ориентира' : '')
     : 'Нет данных');
   const plot = svg(container, 'svg', { viewBox: '0 0 ' + width + ' 34', preserveAspectRatio: 'none', width, height: 34, role: 'img', 'aria-label': label });
   if (!sparkTooltip) {

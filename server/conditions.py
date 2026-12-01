@@ -3,6 +3,8 @@ import json
 import math
 import os
 import re
+import ssl
+import sys
 from calendar import monthrange
 from contextlib import closing
 from datetime import date
@@ -65,8 +67,20 @@ def heating_degree_days(daily_weather, first_day, last_day):
     return sum(values) / 10 if all(value is not None for value in values) else None
 
 
+@lru_cache(maxsize=1)
+def weather_tls_context():
+    context = ssl.create_default_context()
+    paths = ssl.get_default_verify_paths()
+    if (sys.platform == "darwin" and not (paths.cafile or paths.capath)
+            and not (os.getenv("SSL_CERT_FILE") or os.getenv("SSL_CERT_DIR"))):
+        bundle = Path("/etc/ssl/cert.pem")
+        if bundle.is_file():
+            context.load_verify_locations(cafile=bundle)
+    return context
+
+
 def fetch_json(host, path, **params):
-    with urlopen(f"https://{host}{path}?{urlencode(params)}", timeout=12) as response:
+    with urlopen(f"https://{host}{path}?{urlencode(params)}", timeout=12, context=weather_tls_context()) as response:
         return json.load(response)
 
 

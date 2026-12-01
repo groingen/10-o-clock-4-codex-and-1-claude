@@ -97,7 +97,7 @@ export function bindTriage(root, preferred) {
     const priced = pending.filter(({ row }) => row.hasAttribute('data-savings-cents'));
     const cents = priced.reduce((total, { row }) => total + Number(row.dataset.savingsCents), 0);
     savings.hidden = !priced.length;
-    savingsValue.textContent = '≈' + rubles.format(Math.round(cents / 100)) + ' ₽/мес.';
+    savingsValue.textContent = '≈' + rubles.format(Math.round(cents / 100)) + ' ₽ за период';
   }
 
   function updateBadges() {

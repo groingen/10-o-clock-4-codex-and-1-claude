@@ -29,7 +29,7 @@
         <button type="button" class="icon-button sidebar-close" data-nav-close aria-label="Закрыть меню">{{ icon('close') }}</button></div>
       <button type="button" class="search-trigger" data-open-dialog="search-dialog">{{ icon('search') }}<span>Поиск по кабинету</span></button>
       <nav class="section-nav" aria-label="Разделы">
-        {% for route, label, ico, prefix in [('home','Обзор','grid','/'),('sites','Отделения','building','/sites'),('readings','Показания','gauge','/readings'),('analytics','Аналитика','chart','/analytics'),('works','Работы','calendar','/works'),('employees','Сотрудники','user','/employees'),('settings','Настройки','settings','/settings')] if (route != 'employees' or can('employee_view')) and (route != 'settings' or can('settings')) %}
+        {% for route, label, ico, prefix in [('home','Обзор','grid','/'),('sites','Отделения','building','/sites'),('readings','Показания','gauge','/readings'),('analytics','Аналитика','chart','/analytics'),('scenarios','Сценарии','building','/scenarios'),('works','Работы','calendar','/works'),('employees','Сотрудники','user','/employees'),('settings','Настройки','settings','/settings')] if (route != 'employees' or can('employee_view')) and (route != 'settings' or can('settings')) %}
           {% set active = request.path == '/' if route == 'home' else request.path.startswith(prefix) %}
           <a href="{{ url_for(route, **nav.args) if route in ('home','sites','readings','analytics') else url_for(route) }}"{% if active %} aria-current="page"{% endif %}>
             {{ icon(ico) }} <span>{{ label }}</span>
@@ -49,7 +49,7 @@
           {% endif %}
           <a href="{{ href }}"{% if nav.args.resource == resource.code %} aria-current="true"{% endif %}>
             <span>{{ resource.name }}</span>
-            {% if resource.code in nav.flagged %}<i class="alert-dot" aria-hidden="true"></i><span class="visually-hidden">Есть перерасход</span>{% endif %}
+            {% if resource.code in nav.flagged %}<i class="alert-dot" aria-hidden="true"></i><span class="visually-hidden">Есть отклонение</span>{% endif %}
             <small>{{ resource.detail }}</small>
           </a>
         {% endfor %}

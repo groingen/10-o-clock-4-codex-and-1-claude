@@ -19,7 +19,7 @@
     <td><div class="branch-trend">{{ spark_barcode(points, res.detail, res.name) }}<small>{{ res.name }}</small></div></td>
     <td>
       {% if item and item.review %}<span class="flag {{ 'good' if item.review.state == 'done' else 'lime' }}">{{ 'Проверено' if item.review.state == 'done' else 'Ждёт проверки' }}</span>
-      {% elif item %}<span class="flag danger" data-branch-signal="{{ site.id }}:{{ res.code }}" data-alert-text="Перерасход {{ signal_delta(item) }}">Перерасход {{ signal_delta(item) }}</span>
+      {% elif item %}<span class="flag danger" data-branch-signal="{{ site.id }}:{{ res.code }}" data-alert-text="Выше ориентира {{ signal_delta(item) }}">Выше ориентира {{ signal_delta(item) }}</span>
       {% elif row.now.usage is none %}<span class="flag neutral">Нет показаний</span>
       {% elif points[-1].deltaPercent is none %}<span class="flag neutral">Нет сравнения</span>
       {% else %}<span class="flag good">В норме</span>{% endif %}
@@ -74,10 +74,9 @@
     </div>
     <div class="incident-slot" data-report-part="incident">
     {% if first %}
-    {% set resource_genitive = {'electricity': 'электроэнергии', 'water': 'воды', 'heat': 'тепла', 'gas': 'газа'}.get(first.resource.code, 'ресурса «' ~ first.resource.name ~ '»') %}
     <div class="incident">
       <span class="alert-dot" aria-hidden="true"></span>
-      <p class="incident-title"><strong>{{ first.site.name }} — перерасход {{ resource_genitive }} <span class="technical-alert">{{ signal_delta(first) }}</span></strong>{% if first.cents is not none %} <span class="incident-amount">({{ number(first.cents/100,2) }} ₽ сверх нормы)</span>{% endif %}</p>
+      <p class="incident-title"><strong>{{ first.site.name }} — отклонение по ресурсу «{{ first.resource.name|lower }}» <span class="technical-alert">{{ signal_delta(first) }}</span></strong>{% if first.cents is not none %} <span class="incident-amount">({{ number(first.cents/100,2) }} ₽ сверх ориентира)</span>{% endif %}</p>
       <a class="text-link" href="#queue-heading">Разобрать {{ icon('arrow') }}</a>
     </div>
     {% elif not report.covered %}<div class="incident empty-incident"><p>За выбранный месяц нет данных для расчёта потребления.</p></div>{% endif %}
@@ -89,7 +88,7 @@
       <header class="panel-title"><h2 id="branches-heading">Состояние отделений</h2><a class="text-link" href="{{ url_for('sites',month=opts.month,region=opts.region,resource=opts.resource.code,type=opts.type_id) }}">Реестр {{ icon('arrow') }}</a></header>
       <div class="segments branch-tabs" role="tablist" aria-label="Что отображать">
         <button type="button" id="tab-sites" role="tab" aria-selected="true" aria-controls="branch-sites">Отделения</button>
-        <button type="button" id="tab-flags" role="tab" aria-selected="false" aria-controls="branch-flags" tabindex="-1">Перерасход</button>
+        <button type="button" id="tab-flags" role="tab" aria-selected="false" aria-controls="branch-flags" tabindex="-1">Отклонения</button>
         <button type="button" id="tab-jobs" role="tab" aria-label="Ближайшие работы" aria-selected="false" aria-controls="branch-jobs" tabindex="-1">Работы</button>
       </div>
       <div id="branch-sites" role="tabpanel" aria-labelledby="tab-sites" class="branch-tabpanel">
@@ -126,9 +125,9 @@
         <a class="text-link" href="{{ analysis }}">Все отклонения {{ icon('arrow') }}</a>
       </header>
       <p class="queue-savings flag neutral" data-queue-savings{% if not priced_signals %} hidden{% endif %}>
-        Потенциал экономии <strong data-queue-savings-value>≈{{ number((priced_signals|sum + 50) // 100) }} ₽/мес.</strong>
+        Стоимость отклонений <strong data-queue-savings-value>≈{{ number((priced_signals|sum + 50) // 100) }} ₽ за период</strong>
       </p>
-      <ul class="queue-list" data-queue tabindex="-1" aria-label="Очередь перерасхода">
+      <ul class="queue-list" data-queue tabindex="-1" aria-label="Очередь проверок">
         {% for item in pending_signals %}
         {% set signal = item.site.id ~ ':' ~ item.resource.code %}
         <li class="queue-item" data-queue-item="{{ signal }}" data-queue-site-code="{{ item.site.code }}"{% if item.cents is not none %} data-savings-cents="{{ item.cents }}"{% endif %}>
@@ -139,7 +138,7 @@
             </div>
             <div class="queue-body" id="signal-{{ item.site.id }}-{{ item.resource.id }}" data-queue-body{% if not loop.first %} hidden{% endif %}><div class="queue-content">
             <div class="queue-details">
-              <p>{{ signal_result(item) }}{% if item.cents is not none %}<span class="incident-cost">{{ number(item.cents/100,2) }} ₽ сверх нормы</span>{% endif %}</p>
+              <p>{{ signal_result(item) }}{% if item.cents is not none %}<span class="incident-cost">{{ number(item.cents/100,2) }} ₽ сверх ориентира</span>{% endif %}</p>
               <details class="signal-guidance" data-motion-disclosure>
                 <summary>Почему вырос расход</summary>
                 <div class="disclosure-body"><div><p>Ориентир — {{ item.based_on }}.</p>{{ signal_advice(item) }}{{ signal_effect(item) }}</div></div>

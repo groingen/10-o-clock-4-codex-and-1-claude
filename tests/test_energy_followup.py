@@ -97,6 +97,21 @@ class EnergyFollowupTest(unittest.TestCase):
         self.assertEqual((effect["status"], effect["after_month"], effect["estimated_reduction"]),
                          ("ready", "2025-12", 220_000))
 
+    def test_effect_does_not_count_overlapping_work(self):
+        page = f"/works/new?site=1&alert_month={MONTH}&alert_resource=electricity"
+        self.assertEqual(self.post(page, site_id="1", type_id="11", title="Проверка режима",
+                                   due="2025-11-10").status_code, 303)
+        job = self.client.get("/api/v1/works").json["items"][0]
+        self.assertEqual(self.post(f"/works/{job['id']}/state", state="done",
+                                   confirmed_cause="Освещение", action_taken="Настроили расписание").status_code, 303)
+        with closing(connect(self.path)) as db, db:
+            db.execute("UPDATE works SET finished='2025-11-12' WHERE id=?", (job["id"],))
+            other_id = db.execute("INSERT INTO works(site_id,type_id,title,due,state,finished) VALUES (1,11,'Другая мера','2025-11-14','done','2025-11-14')").lastrowid
+            db.execute("INSERT INTO alert_reviews(site_id,resource_id,month,work_id) VALUES (1,1,'2025-09',?)", (other_id,))
+        jobs = {work["id"]: work for work in self.client.get("/api/v1/works").json["items"]}
+        self.assertEqual(jobs[job["id"]]["effect"]["status"], "overlapping_work")
+        self.assertNotIn("estimated_reduction_cents", jobs[job["id"]]["effect"])
+
     def test_labelled_evaluation(self):
         results = evaluate()["by_resource"]
         for resource in results.values():

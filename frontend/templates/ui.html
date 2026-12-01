@@ -150,7 +150,7 @@
 <section class="telemetry" data-telemetry aria-label="Динамика потребления за 18 месяцев">
   <header class="telemetry-header">
     <div class="telemetry-legend" aria-label="Легенда">
-      <span><i class="legend-fact"></i>Факт</span><span><i class="legend-alert"></i>Перерасход</span><span data-reference-legend><i class="legend-reference"></i>Ориентир</span>
+      <span><i class="legend-fact"></i>Факт</span><span><i class="legend-alert"></i>Выше ориентира</span><span data-reference-legend><i class="legend-reference"></i>Ориентир</span>
     </div>
     <div class="telemetry-actions">
       <div class="segments chart-segments" role="group" aria-label="Вид графика">
@@ -193,11 +193,14 @@
 {% macro signal_effect(item) -%}
 <div class="signal-effect">
   {% if item.cents is not none %}
-  <p><strong>Ожидаемая экономия — ≈{{ number((item.cents + 50) // 100) }} ₽/мес.</strong> при возврате расхода к ориентиру.</p>
+  <p>Превышение по текущему тарифу: <strong>{{ number(item.cents/100,2) }} ₽</strong>.</p>
   {% else %}
-  <p>Для оценки экономии нужен тариф.</p>
+  <p>Для оценки отклонения в рублях нужен тариф.</p>
   {% endif %}
-  <p>Сверьте почасовые показания вне рабочего графика{% if item.site.hours %} ({{ item.site.hours }}){% endif %}, чтобы выявить ночные отклонения.</p>
+  <p>Для оценки окупаемости нужны стоимость меры и данные о её эффекте. После работы проверьте первый полный сопоставимый месяц.</p>
+  {% if 'heating_degree_days' in item.economics.missing_data %}<p>Данные о погоде неполные для сравнения.</p>{% endif %}
+  {% if 'attendance' in item.economics.missing_data %}<p>Нет положительной посещаемости за период.</p>{% endif %}
+  {% if 'actual_working_days' in item.economics.missing_data %}<p>Фактические рабочие дни за период не внесены.</p>{% endif %}
 </div>
 {%- endmacro %}
 
@@ -205,7 +208,7 @@
   {% for item in entries[:limit] %}
   <article class="alert-row">
     <div class="alert-row-heading">
-      <a class="item-title" href="{{ url_for('site_detail', site_id=item.site.id, resource=item.resource.code, month=opts.month, compare=opts.mode) }}">{{ item.site.name }}</a>
+      <a class="item-title" href="{{ url_for('site_detail', site_id=item.site.id, resource=item.resource.code, month=item.month, compare=opts.mode) }}">{{ item.site.name }}</a>
       <span class="flag danger">{{ signal_delta(item) }}</span>
     </div>
     <p class="alert-resource"><span class="alert-dot" aria-hidden="true"></span>{{ item.resource.name }}, {{ item.site.region }}</p>
@@ -213,7 +216,7 @@
       <summary>Почему вырос расход</summary>
       <div class="disclosure-body"><div>
       <p>{{ number(item.actual/1000, 2) }} {{ item.resource.detail }} при ориентире {{ number(item.baseline/1000, 2) }} {{ item.resource.detail }}. Ориентир — {{ item.based_on }}.</p>
-      {% if item.cents is not none %}<p>Потенциал экономии {{ number(item.excess/1000,3) }} {{ item.resource.detail }} × {{ number(item.rate/10000,4) }} ₽ = {{ number(item.cents/100,2) }} ₽ за период.</p>{% endif %}
+      {% if item.cents is not none %}<p>Стоимость отклонения: {{ number(item.excess/1000,3) }} {{ item.resource.detail }} × {{ number(item.rate/10000,4) }} ₽ = {{ number(item.cents/100,2) }} ₽.</p>{% endif %}
       {{ signal_effect(item) }}
       {% if item.review %}
       <a class="text-link" href="{{ url_for('works', month=item.review.due[:7], _anchor='work-' ~ item.review.work_id) }}">{{ 'Открыть завершённую проверку' if item.review.state == 'done' else 'Открыть проверку' }} {{ icon('arrow') }}</a>
@@ -224,7 +227,7 @@
       </div></div>
     </details>
   </article>
-  {% else %}<div class="empty">По сопоставимым показаниям нет сигналов перерасхода.</div>{% endfor %}
+  {% else %}<div class="empty">По сопоставимым показаниям нет превышений выше порога.</div>{% endfor %}
 {%- endmacro %}
 
 {% macro works_table(rows, actions=true) -%}
@@ -238,6 +241,7 @@
         <p>Причина — {{ work.confirmed_cause }}</p><p>Меры — {{ work.action_taken }}</p>
         {% if work.effect and work.effect.status == 'ready' %}
           <p>Оценка снижения расхода за {{ month_label(work.effect.after_month)|lower }} — {{ number(work.effect.estimated_reduction/1000,3) }} {{ work.effect_unit }}{% if work.effect.estimated_reduction_cents is not none %}, {{ number(work.effect.estimated_reduction_cents/100,2) }} ₽{% endif %}.</p>
+        {% elif work.effect and work.effect.status == 'overlapping_work' %}<p>В периоде есть другие работы по этому ресурсу. Отдельный эффект не рассчитан.</p>
         {% elif work.effect %}<p>{{ 'Ожидаются сопоставимые показания после проверки.' if work.effect.status == 'awaiting_reading' else 'Для оценки эффекта не хватает исходных показаний.' }}</p>{% endif %}
       </details>{% endif %}
     </td>

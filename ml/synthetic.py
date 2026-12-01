@@ -27,8 +27,8 @@ PALETTES = (
 )
 
 
-def glyphs_for(font_path):
-    font = ImageFont.truetype(font_path, 48)
+def glyphs_for(font_path=None):
+    font = ImageFont.truetype(font_path, 48) if font_path else ImageFont.load_default(size=48)
     masks = {}
     for digit in DIGITS:
         left, top, right, bottom = font.getbbox(digit)
@@ -96,7 +96,7 @@ def render_meter(text, masks, rng, noise):
 def generate(output, train_count, val_count, fonts, seed):
     glyph_sets = [glyphs_for(path) for path in fonts]
     if not glyph_sets:
-        glyph_sets = [glyphs_for("DejaVuSans.ttf")]
+        glyph_sets = [glyphs_for()]
     rng = random.Random(seed)
     noise = np.random.default_rng(seed)
     used_labels = set()

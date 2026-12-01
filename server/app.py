@@ -19,6 +19,7 @@ from .db import DEMO_MONTH, DEMO_REGIONS, DEMO_STAFF_SITE_ID, ROOT, close_db, ge
 from .imports import COLUMNS, EXTRA_COLUMNS, InputError, as_date, as_month, as_number, imported_rows, optional, parse_reading, required, save_readings
 from .metrics import summary, work_effects
 from .ocr import OcrBusy, OcrUnavailable, WaterMeterOCR
+from .scenarios import compare_scenarios
 from .telemetry import telemetry
 
 ROLES = {
@@ -263,7 +264,7 @@ def reading_feedback(site_id, resource, month):
 
 def table_data(report, resource):
     header = ["Отделение", "Код", "Регион", "Период", "Ресурс", "Ед.", "Потребление",
-              "Стоимость ₽", "На м²", "На посетителя", "Период сравнения", "Изменение %"]
+              "Стоимость ₽", "На м²", "На посетителя", "Период сравнения", "Изменение %", "Изменение на день %", "Эффект объёма ₽", "Эффект тарифа ₽", "Округление ₽", "Изменение стоимости ₽"]
     rows = []
     for row in report["rows"]:
         site, current = row["site"], row["now"]
@@ -272,7 +273,10 @@ def table_data(report, resource):
                      current["cents"] / 100 if current["cents"] is not None else None,
                      round(row["per_area"], 4) if row["per_area"] is not None else None,
                      round(row["per_visitor"], 4) if row["per_visitor"] is not None else None,
-                     report["previous_month"], round(row["change"], 2) if row["change"] is not None else None])
+                     report["previous_month"], round(row["change"], 2) if row["change"] is not None else None,
+                     round(row["daily_change"], 2) if row["daily_change"] is not None else None,
+                     *[row["cost_bridge"][key] / 100 if row["cost_bridge"] else None
+                       for key in ("volume_cents", "tariff_cents", "rounding_cents", "delta_cents")]])
     return header, rows
 
 
@@ -703,6 +707,19 @@ def create_app(config=None):
         opts = query_options(sites)
         report, visuals = chart_report(opts, sites)
         return render_template("analytics.html", title="Аналитика", opts=opts, report=report, visuals=visuals)
+
+    @app.route("/scenarios", methods=["GET", "POST"])
+    def scenarios():
+        resources = catalog("resource")
+        form = request.form.to_dict()
+        result = None
+        if request.method == "POST":
+            try:
+                result = compare_scenarios(form, resources)
+            except InputError as exc:
+                flash(str(exc), "error")
+        return render_template("scenarios.html", title="Сравнение помещений и модернизации",
+                               resources=resources, form=form, result=result), 422 if request.method == "POST" and result is None else 200
 
     @app.get("/analytics/export.<fmt>")
     def export(fmt):

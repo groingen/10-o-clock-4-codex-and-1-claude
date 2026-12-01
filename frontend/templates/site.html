@@ -19,29 +19,16 @@
 {% if can('sites') %}<a class="button secondary" href="{{ url_for('edit_site',site_id=site.id) }}">Редактировать</a>{% endif %}</div>
 {% endcall %}
 <div class="overview-grid site-grid">
-  <section class="panel passport-panel"><h2>Паспорт объекта</h2>
-    <div class="passport-content">
-      <div>
-        <dl class="property-list site-properties">
-          {{ property('Адрес', site.city ~ ', ' ~ site.address|replace(' · демо','')) }}
-          {{ property('Площадь', number(site.area,2) ~ ' м²') }}
-          {{ property('Этажность', site.floors) }}
-          {{ property('Режим', site.hours) }}
-          {{ property('Ответственный', site.responsible) }}
-          {% for item in info if item.value is not none %}{{ property(item.name, ('Да' if item.value else 'Нет') if item.detail == 'boolean' else item.value) }}{% endfor %}
-        </dl>
-        {% if can('employee_view') %}<p class="add-detail"><a class="text-link" href="{{ url_for('employees', site=site.id) }}">Сотрудники отделения {{ icon('arrow') }}</a></p>{% endif %}
-      </div>
-      <figure class="passport-photo">
-        {% if site.photo %}
-        <a href="{{ url_for('photo', site_id=site.id) }}"><img src="{{ url_for('photo', site_id=site.id) }}" alt="Фото {{ site.name }}" width="720" height="406" decoding="async"></a>
-        {% else %}
-        {# The Commons original was resized and encoded as WebP. Its license applies to this copy. #}
-        <img src="{{ url_for('static', filename='assets/post-office-exterior.webp') }}" alt="Кирпичное здание почты в селе Боровское" width="720" height="406" decoding="async">
-        <figcaption>Пример фасада<br><a href="https://commons.wikimedia.org/wiki/File:Здание_почты_в_селе_Боровское.jpg">Anahoret</a>, <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a></figcaption>
-        {% endif %}
-      </figure>
-    </div>
+  <section class="panel"><h2>Паспорт объекта</h2>
+    <dl class="property-list site-properties">
+      {{ property('Адрес', site.city ~ ', ' ~ site.address|replace(' · демо','')) }}
+      {{ property('Площадь', number(site.area,2) ~ ' м²') }}
+      {{ property('Этажность', site.floors) }}
+      {{ property('Режим', site.hours) }}
+      {{ property('Ответственный', site.responsible) }}
+      {% for item in info if item.value is not none %}{{ property(item.name, ('Да' if item.value else 'Нет') if item.detail == 'boolean' else item.value) }}{% endfor %}
+    </dl>
+    {% if can('employee_view') %}<p class="add-detail"><a class="text-link" href="{{ url_for('employees', site=site.id) }}">Сотрудники отделения {{ icon('arrow') }}</a></p>{% endif %}
   </section>
   <section class="panel resource-panel">
     <div class="panel-title" data-report-part="resources-heading"><div><h2>Ресурсы объекта</h2><p>{{ month_label(opts.month) }}</p></div></div>

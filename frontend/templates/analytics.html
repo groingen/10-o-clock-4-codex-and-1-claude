@@ -13,9 +13,12 @@
   <section class="panel analytics-plot"><div class="panel-title" data-report-part="chart-heading"><div><h2>Динамика потребления</h2><p>{{ opts.resource.name }}, {{ opts.resource.detail }}</p></div></div>{{ telemetry_chart(visuals, opts.resource, opts, false) }}</section>
   <section class="panel alerts-panel" id="anomalies" tabindex="-1" data-report-part="alerts"><div class="panel-title"><div><h2>Отклонения</h2><p>Расход выше сопоставимого ориентира</p></div><span class="count">{{ report.alerts|length }}</span></div>{{ alerts(report.alerts, 5) }}
   {% if report.alerts|length > 5 %}<details><summary>Ещё {{ report.alerts|length - 5 }} отклонений</summary>{{ alerts(report.alerts[5:]) }}</details>{% endif %}
+  {% if report.low_signals %}<details><summary>Проверить низкие показания ({{ report.low_signals|length }})</summary>
+    {% for item in report.low_signals %}<p><a href="{{ url_for('site_detail',site_id=item.site.id,resource=item.resource.code,month=item.month) }}">{{ item.site.code }}</a> · {{ item.resource.name }} · {{ number(item.percent,1) }}%. {{ item.detail }}</p>{% endfor %}
+  </details>{% endif %}
   {% if report.regional_alerts %}<details class="regional-alerts"><summary>Сигналы по регионам ({{ report.regional_alerts|length }})</summary>
     {% for item in report.regional_alerts %}<div class="alert-row"><strong>{{ item.region }}, {{ item.resource.name }}</strong><span class="flag danger">{{ signal_delta(item) }}</span>
-      <p>{{ number(item.actual/1000,2) }} {{ item.resource.detail }} при ориентире {{ number(item.baseline/1000,2) }} {{ item.resource.detail }}. Перерасход у {{ item.sites_above_threshold }} из {{ item.comparable_sites }} сопоставимых отделений.</p></div>{% endfor %}
+      <p>{{ number(item.actual/1000,2) }} {{ item.resource.detail }} при ориентире {{ number(item.baseline/1000,2) }} {{ item.resource.detail }}. Превышение ориентира у {{ item.sites_above_threshold }} из {{ item.comparable_sites }} сопоставимых отделений.</p></div>{% endfor %}
   </details>{% endif %}</section>
 </div>
 <section class="panel section-space" data-report-part="comparison">
@@ -25,9 +28,10 @@
     <td><a class="item-title" href="{{ url_for('site_detail',site_id=row.site.id,resource=opts.resource.code,month=opts.month,compare=opts.mode) }}">{{ row.site.name }}</a><small>{{ row.site.code }}, {{ row.site.region }}</small></td>
     <td>{{ spark_barcode(visuals.sparks[row.site.id], opts.resource.detail, opts.resource.name) }}</td>
     <td class="numeric">{{ number(row.now.usage/1000,3) if row.now.usage is not none else '—' }}</td><td class="numeric">{{ number(row.previous.usage/1000,3) if row.previous.usage is not none else '—' }}</td>
-    <td class="numeric"><span class="{{ 'up' if row.change is not none and row.change >= 20 else '' }}">{{ (('+' if row.change > 0 else '') ~ number(row.change,1) ~ '%') if row.change is not none else '—' }}</span></td>
-    <td class="numeric">{{ number(row.per_area,3) }}</td><td class="numeric">{{ number(row.per_visitor,3) }}</td><td class="numeric">{{ number(row.now.cents/100,2) if row.now.cents is not none else '—' }}</td>
+    <td class="numeric"><span class="{{ 'up' if row.change is not none and row.change >= 20 else '' }}">{{ (('+' if row.change > 0 else '') ~ number(row.change,1) ~ '%') if row.change is not none else '—' }}</span>{% if row.daily_change is not none %}<small>На день: {{ number(row.daily_change,1) }}%</small>{% endif %}{% if (row.now.usage is not none and row.now.coverage < 1) or (row.previous.usage is not none and row.previous.coverage < 1) %}<small>Неполный месяц</small>{% endif %}</td>
+    <td class="numeric">{{ number(row.per_area,3) }}</td><td class="numeric">{{ number(row.per_visitor,3) }}</td><td class="numeric">{{ number(row.now.cents/100,2) if row.now.cents is not none else '—' }}
+      {% if row.cost_bridge %}<details><summary>Причины изменения</summary><p>Объём {{ number(row.cost_bridge.volume_cents/100,2) }} ₽, тариф {{ number(row.cost_bridge.tariff_cents/100,2) }} ₽, округление {{ number(row.cost_bridge.rounding_cents/100,2) }} ₽. Итого {{ number(row.cost_bridge.delta_cents/100,2) }} ₽.</p></details>{% endif %}</td>
   </tr>{% else %}<tr><td colspan="8" class="empty">В выбранном регионе нет доступных отделений.</td></tr>{% endfor %}</tbody></table></div>
-  <p class="table-note">Прочерк означает пропуск показаний, отсутствие тарифа или недостаточную базу для расчёта.</p>
+  <p class="table-note">Прочерк означает нехватку данных. Порядок в таблице определяется расходом. Для сравнения эффективности смотрите удельные показатели и условия работы.</p>
 </section>
 {% endblock %}
