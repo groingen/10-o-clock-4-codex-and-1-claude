@@ -1077,7 +1077,7 @@ def create_app(config=None):
     def openapi():
         params = [{"name": name, "in": "query", "schema": {"type": "string"}}
                   for name in ("resource", "month", "compare", "region", "type")]
-        return jsonify(openapi="3.0.3", info={"title": "Дельта API", "version": "1.0.0"}, paths={
+        return jsonify(openapi="3.0.3", info={"title": "opti API", "version": "1.0.0"}, paths={
             "/api/v1/sites": {"get": {"summary": "Доступные по роли отделения", "responses": {"200": {"description": "Реестр"}}}},
             "/api/v1/analytics": {"get": {"summary": "Сводка и аномалии", "parameters": params,
                                          "responses": {"200": {"description": "Расход в тысячных долях, рубли в копейках. review_queue содержит открытые проверки, regional_alerts — сигналы по регионам."}}}},

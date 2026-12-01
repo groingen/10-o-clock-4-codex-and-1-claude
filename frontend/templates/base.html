@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Учёт ресурсов и эксплуатация сети почтовых отделений.">
-  <meta name="application-name" content="Дельта">
-  <title>{{ title }} — Дельта</title>
-  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='assets/delta.svg') }}">
+  <meta name="application-name" content="opti">
+  <title>{{ title }} — opti</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='assets/opti.svg') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='fonts.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='motion.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
@@ -15,7 +15,7 @@
 <body>
 {% from 'ui.html' import icon %}
 {% macro brand(href) -%}
-<a class="sidebar-brand" href="{{ href }}"><img class="brand-mark" src="{{ url_for('static', filename='assets/delta.svg') }}" width="36" height="36" alt="">Дельта</a>
+<a class="sidebar-brand" href="{{ href }}"><img class="brand-mark" src="{{ url_for('static', filename='assets/opti.svg') }}" width="36" height="36" alt="">opti</a>
 {%- endmacro %}
 <a href="#main" class="skip">Перейти к содержанию</a>
 {% set inside = role and not show_role_picker %}

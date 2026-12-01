@@ -310,8 +310,8 @@ function ridgeGradient(root, name) {
   const defs = svg(root, 'defs');
   const ridgeId = name + '-ridge';
   const ridge = svg(defs, 'linearGradient', { id: ridgeId, x2: '0%', y2: '100%' });
-  svg(ridge, 'stop', { offset: '0%', 'stop-color': '#aeb8c5' });
-  svg(ridge, 'stop', { offset: '100%', 'stop-color': '#f4f5f7' });
+  svg(ridge, 'stop', { offset: '0%', 'stop-color': '#a7a8aa' });
+  svg(ridge, 'stop', { offset: '100%', 'stop-color': '#e1f0e5' });
   return ridgeId;
 }
 
