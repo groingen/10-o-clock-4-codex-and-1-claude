@@ -17,7 +17,7 @@
     {{ field('Этажность','floors',form.get('floors',1),type='number',attrs='min="1" max="200"') }}
     {{ field('Режим работы','hours',form.get('hours',''),placeholder='Пн–пт 09:00–17:00') }}
     {{ field('Ответственный','responsible',form.get('responsible','')) }}
-    <label class="field"><span>Фото · до 3 МБ</span><input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>
+    <label class="field"><span>Фото, до 3 МБ</span><input type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>
   </div>
   {% if fields %}<h2>Дополнительные параметры</h2><div class="form-grid">
     {% for item in fields %}

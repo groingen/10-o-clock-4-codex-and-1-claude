@@ -1,0 +1,40 @@
+{% extends 'base.html' %}
+{% from 'ui.html' import field, title_block with context %}
+{% block body %}
+{{ title_block(title, 'Сравните два варианта для одного объёма услуг за 12 месяцев') }}
+<form method="post" class="panel form-panel">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <p>Введите годовой расход и ожидаемый тариф. Оставьте всю строку пустой, если ресурс исключён. Введите ноль, если расход отсутствует.</p>
+  <div class="table-wrap" role="region" aria-label="Расход и тарифы" tabindex="0"><table>
+    <thead><tr><th>Ресурс</th><th>Базовый вариант</th><th>Новый вариант</th></tr></thead>
+    <tbody>{% for resource in resources %}<tr><th scope="row">{{ resource.name }}</th>
+      {% for side in ('base', 'option') %}<td>
+        {% set key = resource.code ~ '_' ~ side ~ '_usage' %}
+        {{ field('Расход за год, ' ~ resource.detail, key, form.get(key,''), required=false, attrs='inputmode="decimal"') }}
+        {% set key = resource.code ~ '_' ~ side ~ '_rate' %}
+        {{ field('Тариф, ₽ за ' ~ resource.detail, key, form.get(key,''), required=false, attrs='inputmode="decimal"') }}
+      </td>{% endfor %}
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  <div class="form-grid">
+    {{ field('Аренда и прочие расходы базового варианта за год, ₽','base_fixed',form.get('base_fixed',''),attrs='inputmode="decimal"') }}
+    {{ field('Аренда и прочие расходы нового варианта за год, ₽','option_fixed',form.get('option_fixed',''),attrs='inputmode="decimal"') }}
+    {{ field('Дополнительные единовременные затраты, ₽','investment',form.get('investment',''),attrs='inputmode="decimal"') }}
+  </div>
+  <label><input type="checkbox" name="same_service" value="1" required{% if form.get('same_service') == '1' %} checked{% endif %}> Варианты обеспечивают одинаковый объём услуг. В расходе учтены климат, график и загрузка.</label>
+  <p>Проверьте доступность и назначение помещения. Коммунальные расходы из таблицы не включайте повторно в аренду и прочие расходы.</p>
+  <button class="button primary" type="submit">Сравнить</button>
+</form>
+{% if result %}<section class="panel section-space" id="scenario-result">
+  <h2>Прогноз расходов</h2>
+  <p>Базовый вариант: {{ number(result.base_total/100,2) }} ₽/год. Новый вариант: {{ number(result.option_total/100,2) }} ₽/год.</p>
+  <p>Годовой эффект: <strong>{{ number(result.savings/100,2) }} ₽</strong>. Первый год с учётом вложений: {{ number(result.first_year/100,2) }} ₽.</p>
+  <p>{% if result.payback_months is not none %}Простая окупаемость: <strong>{{ number(result.payback_months,1) }} мес.</strong>{% else %}Окупаемость не рассчитывается при нулевом или отрицательном годовом эффекте.{% endif %}</p>
+  {% if result.excluded %}<p>Исключены из расчёта: {{ result.excluded|join(', ') }}.</p>{% endif %}
+  <details><summary>Посмотреть расчёт</summary>
+    {% for row in result.lines %}<p>{{ row.resource }}: {{ number(row.q0/1000,3) }} {{ row.unit }} × {{ number(row.p0/10000,4) }} ₽ = {{ number(row.base/100,2) }} ₽. Новый вариант: {{ number(row.q1/1000,3) }} {{ row.unit }} × {{ number(row.p1/10000,4) }} ₽ = {{ number(row.option/100,2) }} ₽.</p>{% endfor %}
+    <p>Годовой эффект = расходы базового варианта − расходы нового. Окупаемость = вложения ÷ годовой эффект × 12.</p>
+  </details>
+  <p>Прогноз зависит от введённых значений. После изменения проверьте фактический расход и затраты за сопоставимый период.</p>
+</section>{% endif %}
+{% endblock %}

@@ -1,43 +1,112 @@
 <!doctype html>
-<html lang="ru" data-type="software">
+<html lang="ru">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="page-type" content="software">
-  <meta name="site-kind" content="software">
   <meta name="description" content="Учёт ресурсов и эксплуатация сети почтовых отделений.">
-  <title>{{ title }} · Энергоконтроль</title>
+  <meta name="application-name" content="Дельта">
+  <title>{{ title }} — Дельта</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='assets/delta.svg') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='fonts.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='motion.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
-  <script defer src="{{ url_for('static', filename='app.js') }}"></script>
+  <script type="module" src="{{ url_for('static', filename='app.js') }}"></script>
 </head>
 <body>
 {% from 'ui.html' import icon %}
+{% macro brand(href) -%}
+<a class="sidebar-brand" href="{{ href }}"><img class="brand-mark" src="{{ url_for('static', filename='assets/delta.svg') }}" width="36" height="36" alt="">Дельта</a>
+{%- endmacro %}
 <a href="#main" class="skip">Перейти к содержанию</a>
-<header class="masthead">
-  <div class="shell top-nav">
-    <a class="brand" href="{{ url_for('home') }}">
-      <span class="brand-icon">{{ icon('bolt') }}</span>
-      <span>Энергоконтроль <small>Эксплуатация отделений</small></span>
-    </a>
-    {% if role and not show_role_picker %}
-    <nav aria-label="Основные разделы" class="tabs">
-      {% for route, label, prefix in [('home','Обзор','/'),('sites','Отделения','/sites'),('readings','Показания','/readings'),('analytics','Аналитика','/analytics'),('works','Работы','/works'),('employees','Сотрудники','/employees'),('settings','Настройки','/settings')] if (route != 'employees' or can('employee_view')) and (route != 'settings' or can('settings')) %}
-        {% set selected = request.path == '/' if prefix == '/' else request.path.startswith(prefix) %}
-        <a href="{{ url_for(route) }}"{% if selected %} aria-current="page"{% endif %}>{{ label }}</a>
-      {% endfor %}
-    </nav>
-    <a class="role-switch" href="{{ url_for('role_selection') }}">
-      {{ icon('user') }} <span>{{ roles[role][0] }}<small>Сменить роль</small></span> {{ icon('arrow') }}
-    </a>
-    {% endif %}
+{% set inside = role and not show_role_picker %}
+{% if inside %}{% set nav = sidebar(opts if opts is defined else none, report if report is defined else none) %}{% endif %}
+<div class="frame{{ '' if inside else ' frame-guest' }}" data-frame>
+  {% if inside %}
+  <div class="nav-scrim" data-nav-close hidden></div>
+  <aside class="shell-sidebar" id="workspace-menu" aria-label="Боковое меню">
+    <div class="sidebar-content" id="sidebar-content">
+      <div class="brand-row">{{ brand(url_for('home', **nav.args)) }}
+        <button type="button" class="icon-button sidebar-close" data-nav-close aria-label="Закрыть меню">{{ icon('close') }}</button></div>
+      <button type="button" class="search-trigger" data-open-dialog="search-dialog">{{ icon('search') }}<span>Поиск по кабинету</span></button>
+      <nav class="section-nav" aria-label="Разделы">
+        {% for route, label, ico, prefix in [('home','Обзор','grid','/'),('sites','Отделения','building','/sites'),('readings','Показания','gauge','/readings'),('analytics','Аналитика','chart','/analytics'),('scenarios','Сценарии','building','/scenarios'),('works','Работы','calendar','/works'),('employees','Сотрудники','user','/employees'),('settings','Настройки','settings','/settings')] if (route != 'employees' or can('employee_view')) and (route != 'settings' or can('settings')) %}
+          {% set active = request.path == '/' if route == 'home' else request.path.startswith(prefix) %}
+          <a href="{{ url_for(route, **nav.args) if route in ('home','sites','readings','analytics') else url_for(route) }}"{% if active %} aria-current="page"{% endif %}>
+            {{ icon(ico) }} <span>{{ label }}</span>
+            {% if route == 'sites' %}<span class="nav-count">{{ nav.sites }}</span>{% endif %}
+            {% if route == 'works' %}<span class="nav-count" data-open-works>{{ nav.open_works }}</span>{% endif %}
+          </a>
+        {% endfor %}
+      </nav>
+      <details class="resource-nav" open>
+        <summary>Ресурсы</summary>
+        {% for resource in nav.resources %}
+          {% set query = dict(nav.args, resource=resource.code) %}
+          {% if request.endpoint == 'site_detail' and site is defined %}
+            {% set href = url_for('site_detail', site_id=site.id, **query) %}
+          {% else %}
+            {% set href = url_for(request.endpoint if request.endpoint in ('home','analytics','readings','sites') else 'home', **query) %}
+          {% endif %}
+          <a href="{{ href }}"{% if nav.args.resource == resource.code %} aria-current="true"{% endif %}>
+            <span>{{ resource.name }}</span>
+            {% if resource.code in nav.flagged %}<i class="alert-dot" aria-hidden="true"></i><span class="visually-hidden">Есть отклонение</span>{% endif %}
+            <small>{{ resource.detail }}</small>
+          </a>
+        {% endfor %}
+      </details>
+      <a class="profile" href="{{ url_for('role_selection') }}" data-role-trigger>
+        <span class="profile-initials">{{ ''.join(roles[role][0].split()[:2] | map('first')) }}</span>
+        <span class="profile-copy"><strong>{{ roles[role][0] }}</strong><small>Сменить роль</small></span>
+        {{ icon('chevron') }}
+      </a>
+      <div class="sidebar-links"><a href="{{ url_for('openapi') }}" target="_blank" rel="noopener">Документация API</a><button type="button" data-open-dialog="help-dialog" aria-label="Справка">{{ icon('info') }}</button></div>
+    </div>
+  </aside>
+  {% endif %}
+  <div class="workspace">
+    <header class="workspace-bar">
+      {% if inside %}
+      <button type="button" class="icon-button mobile-nav-toggle" aria-label="Открыть меню" data-nav-toggle aria-controls="workspace-menu" aria-expanded="false" hidden>{{ icon('menu') }}</button>
+      {% endif %}
+      {{ brand(url_for('home') if inside else url_for('role_selection')) }}
+    </header>
+    <main id="main" class="shell main-area" tabindex="-1"{% if request.endpoint in ('home', 'analytics', 'site_detail') %} data-live-report{% endif %}>
+      {% with notices = get_flashed_messages(with_categories=true) %}
+        {% for category, message in notices %}<div class="{{ 'visually-hidden' if category == 'success' and message.startswith('Вы вошли как') else 'notice ' ~ category }}" role="{{ 'alert' if category == 'error' else 'status' }}">{{ icon('info' if category == 'error' else 'check') }}{{ message }}</div>{% endfor %}
+      {% endwith %}
+      {% block body %}{% endblock %}
+    </main>
   </div>
-</header>
-<main id="main" class="shell main-area">
-  {% with notices = get_flashed_messages(with_categories=true) %}
-    {% for category, message in notices %}<div class="notice {{ category }}" role="{{ 'alert' if category == 'error' else 'status' }}">{{ icon('info' if category == 'error' else 'check') }}{{ message }}</div>{% endfor %}
-  {% endwith %}
-  {% block body %}{% endblock %}
-</main>
-<footer class="shell footer"><span>Энергоконтроль</span><span>Демонстрационные данные{% if role %} · {{ roles[role][0] }}{% endif %}</span>{% if role and not show_role_picker %}<a href="{{ url_for('openapi') }}">Документация API</a>{% endif %}</footer>
+</div>
+{% if inside %}
+<div class="role-popover filter-popover" id="role-popover" popover hidden>
+  <form method="post" action="{{ url_for('change_role') }}" aria-label="Сменить роль">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% for key, item in roles.items() %}
+    <button type="submit" name="role" value="{{ key }}"{% if role == key %} aria-current="true"{% endif %}>{{ item[0] }}{% if role == key %}{{ icon('check') }}{% endif %}</button>
+    {% endfor %}
+  </form>
+  <a href="{{ url_for('role_selection') }}">Описание ролей {{ icon('arrow') }}</a>
+</div>
+<dialog class="utility-dialog" id="search-dialog" aria-labelledby="search-heading">
+  <header class="dialog-heading"><h2 id="search-heading">Поиск по кабинету</h2><button type="button" class="icon-button" data-dialog-close aria-label="Закрыть поиск">{{ icon('close') }}</button></header>
+  <label class="field"><span class="visually-hidden">Код отделения, сотрудник или работа</span><input type="search" placeholder="Отделение, работа{% if can('employee_view') %}, сотрудник{% endif %}" autocomplete="off" data-search-input></label>
+  <p class="search-empty" data-search-status role="status">Введите название или код отделения.</p>
+  <ul class="search-results" data-search-results></ul>
+  <script type="application/json" data-search-index>{{ nav.search|tojson }}</script>
+</dialog>
+<dialog class="utility-dialog" id="help-dialog" aria-labelledby="help-heading">
+  <header class="dialog-heading"><h2 id="help-heading">Горячие клавиши</h2><button type="button" class="icon-button" data-dialog-close aria-label="Закрыть справку">{{ icon('close') }}</button></header>
+  <dl class="property-list"><dt>Открыть поиск</dt><dd><kbd data-search-key>Ctrl K</kbd></dd><dt>Сменить месяц на графике</dt><dd><kbd>←</kbd> <kbd>→</kbd></dd><dt>Закрыть окно</dt><dd><kbd>Esc</kbd></dd></dl>
+  <a class="text-link" href="{{ url_for('openapi') }}" target="_blank" rel="noopener">Документация API {{ icon('arrow') }}</a>
+</dialog>
+{% if can('work') %}
+<dialog class="work-drawer" id="work-drawer" aria-labelledby="drawer-title">
+  <header class="dialog-heading"><div><h2 id="drawer-title">Запланировать проверку</h2><p class="mono" data-drawer-context></p></div><button type="button" class="icon-button" data-dialog-close aria-label="Закрыть форму">{{ icon('close') }}</button></header>
+  <div class="drawer-body" data-drawer-body></div>
+</dialog>
+{% endif %}
+{% endif %}
+<div class="toast" data-toast role="status" hidden></div>
 </body>
 </html>

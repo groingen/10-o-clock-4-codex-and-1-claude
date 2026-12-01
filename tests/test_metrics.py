@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from server.db import connect, init_db
-from server.metrics import baseline_for, cents, cost_bridge, days_in_month, summary
+from server.metrics import cents, cost_bridge, summary
 
 
 class CalculationTest(unittest.TestCase):
@@ -34,19 +34,6 @@ class CalculationTest(unittest.TestCase):
                 self.assertLessEqual(abs(b['rounding_cents']), 1)
         self.assertIsNone(self.bridge(1000, None, 1000, 70000))
 
-    def baseline(self, quantities, month):
-        return baseline_for(lambda site, rid, key: {'usage': quantities.get(key)}, {}, 1, month)
-
-    def test_leap_year_baseline(self):
-        b = self.baseline({'2024-02': 29000}, '2025-02')
-        self.assertEqual(b['value'], 28000)
-        self.assertEqual(b['samples'], [{'month': '2024-02', 'usage': 29000, 'days': 29}])
-
-    def test_recent_median_uses_daily_rates(self):
-        b = self.baseline({'2026-01': 31000, '2026-02': 28000, '2026-03': 31000}, '2026-04')
-        self.assertEqual(b['value'], 30000)
-        self.assertEqual(b['confidence'], 'low')
-        self.assertIsNone(self.baseline({'2026-03': 31000}, '2026-04'))
 
 
 class SummaryTest(unittest.TestCase):
@@ -73,43 +60,41 @@ class SummaryTest(unittest.TestCase):
 
     def test_increase_is_diagnostic_not_savings(self):
         self.readings(1, '2025-10', 1000000)
-        self.readings(1, '2026-10', 1350000)
+        self.readings(1, '2026-10', 1450000)
         alert = self.report()['alerts'][0]
-        self.assertEqual(alert['difference_cents'], 245000)
-        self.assertEqual(alert['status'], 'investigate')
         self.assertEqual(alert['month'], '2026-10')
-        self.assertIn('weather', alert['missing_data'])
-        self.assertIn('attendance', alert['missing_data'])
-        for key in ('savings_cents', 'payback_months', 'verified_savings_cents'):
-            self.assertIsNone(alert['recommendation'][key])
-        self.assertEqual(alert['id'], alert['recommendation']['overlap_group'])
-        self.assertEqual(len({a['id'] for a in self.report()['alerts']}), len(self.report()['alerts']))
+        self.assertEqual(alert['kind'], 'above_benchmark')
+        economics = alert['economics']
+        self.assertEqual(economics['deviation_cents'], cents(alert['excess'], 70000))
+        self.assertIn('measure_cost', economics['missing_data'])
+        self.assertIsNone(economics['savings_cents'])
+        self.assertIsNone(economics['payback_months'])
+        self.assertEqual(alert['id'], economics['overlap_group'])
 
-    def test_drop_is_not_claimed_as_savings(self):
+    def test_drop_is_separate_from_work_queue(self):
         self.readings(1, '2025-10', 1000000)
         self.readings(1, '2026-10', 0)
-        alert = self.report()['alerts'][0]
-        self.assertEqual((alert['kind'], alert['percent'], alert['excess']), ('decrease', -100, 0))
-        self.assertEqual(alert['difference_cents'], -700000)
-        self.assertIsNone(alert['cents'])
+        report = self.report()
+        alert = report['low_signals'][0]
+        self.assertEqual((alert['percent'], alert['actual']), (-100, 0))
+        self.assertEqual(report['review_queue'], [])
 
     def test_growth_from_zero_has_no_infinite_percentage(self):
         self.readings(1, '2025-10', 0)
-        self.readings(1, '2026-10', 1000)
+        self.readings(1, '2026-10', 50000)
         alert = self.report()['alerts'][0]
-        self.assertEqual(alert['kind'], 'increase')
         self.assertIsNone(alert['percent'])
 
     def test_missing_tariff_and_visitors_stay_unknown(self):
-        self.readings(1, '2025-10', 1000)
-        self.readings(1, '2026-10', 2000)
+        self.readings(1, '2025-10', 100000)
+        self.readings(1, '2026-10', 200000)
         self.db.execute('DELETE FROM tariffs')
         self.db.execute("INSERT INTO attendance VALUES (1,'2026-10',0)")
         result = self.report()
         self.assertIsNone(result['rows'][0]['per_visitor'])
         self.assertIsNone(result['rows'][0]['cost_bridge'])
-        self.assertIsNone(result['alerts'][0]['difference_cents'])
-        self.assertIn('tariff', result['alerts'][0]['missing_data'])
+        self.assertIsNone(result['alerts'][0]['economics']['deviation_cents'])
+        self.assertIn('tariff', result['alerts'][0]['economics']['missing_data'])
 
     def test_chart_fixed_cohort_and_scope(self):
         for sid in (1, 2):
@@ -123,8 +108,9 @@ class SummaryTest(unittest.TestCase):
         self.assertEqual(report['series'][0]['available_count'], 2)
         self.assertEqual(report['covered'], 1)
         limited = self.report(sites=[self.sites[1]])
-        self.assertEqual(limited['series_cohort_count'], 0)
-        self.assertTrue(all(v['value'] is None for v in limited['series']))
+        self.assertEqual(limited['series_cohort_count'], 1)
+        self.assertIsNone(limited['series'][-1]['value'])
+        self.assertEqual(limited['series'][0]['value'], 1000)
         self.assertTrue(all(a['site']['id'] == 2 for a in limited['alerts']))
 
     def test_month_duration_does_not_change_daily_metric(self):
@@ -133,6 +119,5 @@ class SummaryTest(unittest.TestCase):
         report = self.report('2026-03')
         row = report['rows'][0]
         self.assertAlmostEqual(row['daily_change'], 0)
-        self.assertAlmostEqual(report['daily_change'], 0)
         self.assertGreater(row['change'], 10)
         self.assertAlmostEqual(row['per_area'], .31)

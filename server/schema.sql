@@ -43,10 +43,27 @@ CREATE TABLE IF NOT EXISTS readings (
 );
 CREATE INDEX IF NOT EXISTS readings_month ON readings(month);
 
+CREATE TABLE IF NOT EXISTS opening_readings (
+    site_id INTEGER NOT NULL REFERENCES sites(id),
+    resource_id INTEGER NOT NULL REFERENCES catalog(id),
+    month TEXT NOT NULL,
+    recorded_on TEXT NOT NULL,
+    value INTEGER NOT NULL CHECK (value >= 0),
+    PRIMARY KEY(site_id, resource_id)
+);
+
 CREATE TABLE IF NOT EXISTS attendance (
     site_id INTEGER NOT NULL REFERENCES sites(id),
     month TEXT NOT NULL,
     visitors INTEGER NOT NULL CHECK (visitors >= 0),
+    PRIMARY KEY(site_id, month)
+);
+
+CREATE TABLE IF NOT EXISTS monthly_conditions (
+    site_id INTEGER NOT NULL REFERENCES sites(id),
+    month TEXT NOT NULL,
+    working_days INTEGER CHECK (working_days BETWEEN 0 AND 31),
+    heating_degree_days INTEGER CHECK (heating_degree_days >= 0),
     PRIMARY KEY(site_id, month)
 );
 
@@ -81,3 +98,52 @@ CREATE TABLE IF NOT EXISTS works (
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS works_due ON works(due, site_id);
+
+CREATE TABLE IF NOT EXISTS alert_reviews (
+    work_id INTEGER PRIMARY KEY REFERENCES works(id) ON DELETE CASCADE,
+    site_id INTEGER NOT NULL REFERENCES sites(id),
+    resource_id INTEGER NOT NULL REFERENCES catalog(id),
+    month TEXT NOT NULL,
+    confirmed_cause TEXT NOT NULL DEFAULT '',
+    action_taken TEXT NOT NULL DEFAULT '',
+    UNIQUE(site_id, resource_id, month)
+);
+CREATE INDEX IF NOT EXISTS alert_reviews_month ON alert_reviews(month);
+
+CREATE TABLE IF NOT EXISTS advice_ratings (
+    month TEXT NOT NULL,
+    site_id INTEGER NOT NULL REFERENCES sites(id),
+    resource_id INTEGER NOT NULL REFERENCES catalog(id),
+    advice_code TEXT NOT NULL,
+    rater_id TEXT NOT NULL,
+    stars INTEGER NOT NULL CHECK (typeof(stars) = 'integer' AND stars BETWEEN 0 AND 5),
+    feedback_month TEXT,
+    PRIMARY KEY(month, site_id, resource_id, advice_code, rater_id)
+);
+
+CREATE TABLE IF NOT EXISTS advice_applications (
+    work_id INTEGER PRIMARY KEY REFERENCES alert_reviews(work_id) ON DELETE CASCADE,
+    advice_code TEXT NOT NULL,
+    title TEXT NOT NULL,
+    detail TEXT NOT NULL,
+    context TEXT NOT NULL,
+    applied INTEGER CHECK (applied IN (0, 1))
+);
+
+CREATE TABLE IF NOT EXISTS advice_skips (
+    month TEXT NOT NULL,
+    site_id INTEGER NOT NULL REFERENCES sites(id),
+    resource_id INTEGER NOT NULL REFERENCES catalog(id),
+    advice_code TEXT NOT NULL,
+    rater_id TEXT NOT NULL,
+    context TEXT NOT NULL,
+    PRIMARY KEY(month, site_id, resource_id, advice_code, rater_id)
+);
+
+CREATE TABLE IF NOT EXISTS daily_weather (
+    region TEXT NOT NULL,
+    city TEXT NOT NULL,
+    day TEXT NOT NULL,
+    heating_degree_days INTEGER NOT NULL CHECK (heating_degree_days >= 0),
+    PRIMARY KEY(region, city, day)
+);

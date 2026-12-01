@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% from 'ui.html' import icon, title_block, field with context %}
+{% from 'ui.html' import icon, title_block, field, month_picker with context %}
 {% block body %}
 {{ title_block('Настройки', 'Справочники, тарифы и источники демонстрационных данных') }}
 {% if not can('settings') %}<p class="notice info">{{ icon('info') }} Справочники и тарифы редактирует администратор. Здесь доступны используемые значения.</p>{% endif %}
@@ -8,7 +8,7 @@
     <div class="panel-title"><div><h2>Справочники</h2><p>Типы объектов, работ, ресурсов и дополнительные поля</p></div></div>
     {% for key, values in items.items() %}
     <details class="catalog-line"{% if key == 'resource' %} open{% endif %}><summary>{{ kinds[key] }} <span>{{ values|length }}</span></summary>
-      <ul>{% for item in values %}<li><strong>{{ item.name }}</strong><small>{{ item.code }}{% if item.detail %} · {{ field_types.get(item.detail,item.detail) }}{% endif %}</small>
+      <ul>{% for item in values %}<li><strong>{{ item.name }}</strong><small>{{ item.code }}{% if item.detail %}, {{ field_types.get(item.detail,item.detail) }}{% endif %}</small>
         {% if can('settings') %}<details><summary>Переименовать</summary><form method="post" class="filters">
           <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kind" value="{{ key }}"><input type="hidden" name="item_id" value="{{ item.id }}"><input type="hidden" name="code" value="{{ item.code }}"><input type="hidden" name="detail" value="{{ item.detail }}"><input type="hidden" name="field_type" value="{{ item.detail }}">
           {{ field('Название','name',item.name) }}<button class="button mini secondary">Сохранить</button>
@@ -26,7 +26,7 @@
     <label class="field" data-for-kind="field"><span>Тип поля</span><select name="field_type">{% for key,label in field_types.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></label>
     <button class="button primary">Добавить в справочник</button>
   </form>{% else %}
-  <section class="panel data-panel"><h2>Как устроены демоданные</h2><p>Показания и эксплуатационные параметры сгенерированы. Для трёх регионов названия и индексы отделений взяты из открытого справочника Почты.</p><p>{{ number(profile.postal_rows) }} строк справочника Почты · {{ number(profile.bdg_buildings) }} зданий BDG2 · {{ number(profile.dgs_orders) }} заявок DGS</p><a href="{{ url_for('openapi') }}">Открыть описание API</a></section>
+  <section class="panel data-panel"><h2>Как устроены демоданные</h2><p>Показания и эксплуатационные параметры сгенерированы. Для трёх регионов названия и индексы отделений взяты из открытого справочника Почты.</p><p>{{ number(profile.postal_rows) }} строк справочника Почты, {{ number(profile.bdg_buildings) }} зданий BDG2, {{ number(profile.dgs_orders) }} заявок DGS</p><a href="{{ url_for('openapi') }}">Открыть описание API</a></section>
   {% endif %}
 </div>
 <section class="panel section-space" id="tariffs">
@@ -34,8 +34,8 @@
   {% if can('settings') %}<form method="post" class="filters">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="tariff">
     <label class="field"><span>Регион</span><select name="region" required>{% for region in opts.regions %}<option>{{ region }}</option>{% endfor %}</select></label>
-    <label class="field"><span>Ресурс</span><select name="resource_id" required>{% for resource in opts.resource_list %}<option value="{{ resource.id }}">{{ resource.name }} · {{ resource.detail }}</option>{% endfor %}</select></label>
-    {{ field('Действует с','start_month',type='month') }}
+    <label class="field"><span>Ресурс</span><select name="resource_id" required>{% for resource in opts.resource_list %}<option value="{{ resource.id }}">{{ resource.name }}, {{ resource.detail }}</option>{% endfor %}</select></label>
+    {{ month_picker('tariff-month', name='start_month', label='Действует с', labeled=true) }}
     {{ field('Цена за единицу, ₽','rate',type='number',attrs='min="0" step="0.0001"',placeholder='8,12') }}
     <button class="button primary">Сохранить тариф</button>
   </form>{% endif %}

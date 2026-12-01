@@ -71,6 +71,9 @@ def init_db(path, with_demo=True):
         conn.execute("PRAGMA journal_mode=WAL")
         conn.executescript((ROOT / "server/schema.sql").read_text(encoding="utf-8"))
         with mutation(conn):
+            rating_columns = {column["name"] for column in conn.execute("PRAGMA table_info(advice_ratings)")}
+            if "feedback_month" not in rating_columns:
+                conn.execute("ALTER TABLE advice_ratings ADD COLUMN feedback_month TEXT")
             if not conn.execute("SELECT 1 FROM catalog LIMIT 1").fetchone():
                 items = [
                     *(("resource", *resource) for resource in BASE_RESOURCES),
@@ -106,6 +109,8 @@ def seed_demo(conn, extended=False):
     rng = random.Random(25 if extended else 24)
     electricity = profile["comstock_electricity_shape"]
     heat = profile["comstock_heating_shape"]
+    # Gas has an off-season base load and responds more gradually to seasonal demand.
+    gas = [0.36 + 0.64 * (0.75 * demand + 0.25 * heat[index - 1]) for index, demand in enumerate(heat)]
     office_area = profile["bdg_office_area_median_m2"]
     intensity = profile["nyc_office_median_kwh_m2_year"]
     data_months = list(months_between(shift_month(DEMO_MONTH, -24), DEMO_MONTH))
@@ -172,7 +177,7 @@ def seed_demo(conn, extended=False):
                     typical_electricity * electricity[mi] * growth,
                     area * 0.0088 * max(0.009, heat[mi]) * growth,
                     traffic * 0.0062 * growth,
-                    area * 0.075 * (0.36 + 0.64 * heat[mi]) * growth,
+                    area * 0.075 * gas[mi] * growth,
                 ]
                 if key == DEMO_MONTH:
                     if serial in (1, 7, 18, 37):

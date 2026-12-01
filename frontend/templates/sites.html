@@ -1,22 +1,28 @@
 {% extends 'base.html' %}
-{% from 'ui.html' import icon, field, title_block with context %}
+{% from 'ui.html' import icon, filter_search, title_block with context %}
 {% block body %}
 {% call title_block('Отделения', 'Паспорта объектов, оборудование и история потребления') %}
 {% if can('sites') %}<a class="button primary" href="{{ url_for('edit_site') }}">{{ icon('plus') }} Добавить отделение</a>{% endif %}
 {% endcall %}
 <section class="panel">
-  <form class="filters" method="get" aria-label="Фильтры реестра">
-    {{ field('Поиск', 'q', search, type='search', required=false, placeholder='Код, адрес или название') }}
-    <label class="field"><span>Регион</span><select name="region"><option value="">Все регионы</option>{% for region in opts.regions %}<option{% if region == opts.region %} selected{% endif %}>{{ region }}</option>{% endfor %}</select></label>
-    <label class="field"><span>Тип объекта</span><select name="type"><option value="">Все типы</option>{% for type in opts.types %}<option value="{{ type.id }}"{% if type.id|string == opts.type_id %} selected{% endif %}>{{ type.name }}</option>{% endfor %}</select></label>
-    <button class="button secondary" type="submit">{{ icon('search') }} Найти</button>
+  <form class="filters report-toolbar live-filters" method="get" aria-label="Фильтры реестра" data-auto-filter>
+    <input type="hidden" name="resource" value="{{ opts.resource.code }}">
+    <input type="hidden" name="month" value="{{ opts.month }}">
+    <input type="hidden" name="compare" value="{{ opts.mode }}">
+    {{ filter_search('Поиск отделений', search, 'Код, адрес или название') }}
+    <select name="region" aria-label="Регион"><option value="">Все регионы</option>{% for region in opts.regions %}<option{% if region == opts.region %} selected{% endif %}>{{ region }}</option>{% endfor %}</select>
+    <select name="type" aria-label="Тип объекта"><option value="">Все типы</option>{% for type in opts.types %}<option value="{{ type.id }}"{% if type.id|string == opts.type_id %} selected{% endif %}>{{ type.name }}</option>{% endfor %}</select>
+    <noscript><button class="button secondary" type="submit">Обновить</button></noscript>
   </form>
+  <div data-filter-results>
   <div class="table-wrap table-in-panel"><table>
     <thead><tr><th>Отделение</th><th>Регион</th><th>Тип</th><th>Площадь</th><th>Ответственный</th><th></th></tr></thead>
     <tbody>{% for site in rows %}
-      <tr><td><a class="item-title" href="{{ url_for('site_detail',site_id=site.id) }}">{{ site.name }}</a><small>{{ site.code }} · {{ site.address }}</small></td><td>{{ site.region }}</td><td>{{ site.type_name }}</td><td>{{ number(site.area,1) }} м²</td><td>{{ site.responsible }}</td><td><a aria-label="Открыть {{ site.name }}" href="{{ url_for('site_detail',site_id=site.id) }}" class="icon-link">{{ icon('arrow') }}</a></td></tr>
+      {% set passport = url_for('site_detail',site_id=site.id,resource=opts.resource.code,month=opts.month,compare=opts.mode) %}
+      <tr><td><a class="item-title" href="{{ passport }}">{{ site.name }}</a><small>{{ site.code }}, {{ site.address|replace(' · демо','') }}</small></td><td>{{ site.region }}</td><td>{{ site.type_name }}</td><td>{{ number(site.area,1) }} м²</td><td>{{ site.responsible }}</td><td><a aria-label="Открыть {{ site.name }}" href="{{ passport }}" class="icon-link">{{ icon('arrow') }}</a></td></tr>
     {% else %}<tr><td colspan="6" class="empty">По этим условиям отделений не найдено.</td></tr>{% endfor %}</tbody>
   </table></div>
   <p class="table-note">Найдено отделений: {{ rows|length }}</p>
+  </div>
 </section>
 {% endblock %}
