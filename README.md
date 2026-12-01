@@ -10,7 +10,7 @@
 ./start.sh
 ```
 
-Откройте http://127.0.0.1:8080. Первый запуск устанавливает зависимости и создаёт SQLite. В дальнейшем сервису не нужен доступ в интернет.
+Откройте http://127.0.0.1:8080. Первый запуск устанавливает зависимости и создаёт SQLite. В дальнейшем сервису не нужен доступ в интернет. Для распознавания показаний подключите готовые веса по инструкции [«Вода по фото»](#вода-по-фото).
 
 Запуск в PowerShell:
 
@@ -69,16 +69,40 @@ docker compose up --build
 
 На странице «Показания» выберите ресурс «Вода» и откройте «Считать воду по фото». Поддерживаются JPEG, PNG и WebP до 3,5 МБ и 16 мегапикселей. Модель предлагает целые кубометры. Сверьте цифры, подставьте значение в форму, допишите дробную часть при необходимости и сохраните показание. Фото обрабатывается в памяти, сохранение выполняется обычной формой.
 
-Установите зависимости OCR интерпретатором из окружения приложения:
+Для демонстрации используйте ветку `feature/delta-frontend` и [архив готовых весов](submission/ocr-models.zip). После распаковки в `instance/` конфигурация окажется в `instance/ocr/reader.json`. Для первой установки зависимостей нужен интернет.
+
+На Linux выполните из корня проекта:
 
 ```bash
-python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch>=2.6'
-python -m pip install -r ml/requirements.txt
+python3 -m zipfile -e submission/ocr-models.zip instance
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch>=2.6'
+.venv/bin/python -m pip install -r ml/requirements.txt
+./start.sh
 ```
 
-Для запуска нужны обученные `detector.pt`, `reader.json` и файлы весов, на которые ссылается рецепт. Их можно положить в `instance/ocr/`, сохранив относительные пути из JSON. `refiner.pt` для уточнения границ табло необязателен. Путь к каталогу задаётся через `ENERGY_OCR_MODEL_DIR`, отдельные пути — через `ENERGY_OCR_DETECTOR`, `ENERGY_OCR_READER` и `ENERGY_OCR_REFINER`. Без модели остаётся доступен ручной ввод. Подготовка и обучение описаны в [ml/README.md](ml/README.md).
+В Windows PowerShell выполните:
 
-Для контейнера соберите образ `docker compose build --build-arg INSTALL_OCR=true`. Модель разместите в каталоге `ocr/` внутри тома `instance/`.
+```powershell
+py -3 -m zipfile -e submission/ocr-models.zip instance
+py -3 -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+.venv\Scripts\python.exe -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch>=2.6'
+.venv\Scripts\python.exe -m pip install -r ml/requirements.txt
+.venv\Scripts\python.exe run.py
+```
+
+Для запуска через Docker Compose перенесите распакованную папку `ocr/` в том приложения:
+
+```bash
+python3 -m zipfile -e submission/ocr-models.zip instance
+docker compose build --build-arg INSTALL_OCR=true
+docker compose up -d
+docker compose cp instance/ocr energy:/app/instance/
+```
+
+Откройте http://127.0.0.1:8080 и выберите роль сотрудника отделения или службы эксплуатации. Для собственной модели каталог задаётся через `ENERGY_OCR_MODEL_DIR`, отдельные пути — через `ENERGY_OCR_DETECTOR`, `ENERGY_OCR_READER` и `ENERGY_OCR_REFINER`. Подготовка и обучение описаны в [ml/README.md](ml/README.md).
 
 ### Данные и API
 
