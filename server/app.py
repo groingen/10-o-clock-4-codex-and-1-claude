@@ -113,10 +113,12 @@ def query_options(sites):
     resource_list = catalog("resource")
     resource = next((r for r in resource_list if r["code"] == request.args.get("resource")), resource_list[0])
     visible = {site["id"] for site in sites}
+    current_month = date.today().strftime("%Y-%m")
     recent = max(
-        (row["month"] for row in get_db().execute("SELECT site_id, MAX(month) AS month FROM readings GROUP BY site_id")
-         if row["site_id"] in visible),
-        default=DEMO_MONTH,
+        (row["month"] for row in get_db().execute(
+            "SELECT site_id, MAX(month) AS month FROM readings WHERE month<=? GROUP BY site_id", (current_month,)
+        ) if row["site_id"] in visible),
+        default=min(DEMO_MONTH, current_month),
     )
     try:
         month = as_month(request.args.get("month") or recent)
@@ -632,13 +634,15 @@ def create_app(config=None):
             if site is None or any(form[key] != request.args.get(key) for key in ("resource", "month")):
                 abort(404)
             editing = get_db().execute(
-                """SELECT r.*, a.visitors, o.value AS start_value, o.recorded_on AS start_date,
+                """WITH entry(site_id, resource_id, month) AS (VALUES (?,?,?))
+                   SELECT r.value, r.previous_final, a.visitors, o.value AS start_value, o.recorded_on AS start_date,
                           c.working_days, c.heating_degree_days
-                   FROM readings r
-                   LEFT JOIN attendance a ON a.site_id=r.site_id AND a.month=r.month
-                   LEFT JOIN opening_readings o ON o.site_id=r.site_id AND o.resource_id=r.resource_id AND o.month=r.month
-                   LEFT JOIN monthly_conditions c ON c.site_id=r.site_id AND c.month=r.month
-                   WHERE r.site_id=? AND r.resource_id=? AND r.month=?""",
+                   FROM entry e
+                   LEFT JOIN readings r USING (site_id, resource_id, month)
+                   LEFT JOIN opening_readings o USING (site_id, resource_id, month)
+                   LEFT JOIN attendance a ON a.site_id=e.site_id AND a.month=e.month
+                   LEFT JOIN monthly_conditions c ON c.site_id=e.site_id AND c.month=e.month
+                   WHERE r.site_id IS NOT NULL OR o.site_id IS NOT NULL""",
                 (site["id"], opts["resource"]["id"], opts["month"]),
             ).fetchone()
             if editing is None:
@@ -650,6 +654,7 @@ def create_app(config=None):
                 form["heating_degree_days"] = editing["heating_degree_days"] / 10
         if request.method == "POST":
             require_permission("reading")
+            today = date.today()
             posted = request.form.to_dict()
             if editing is not None:
                 for key in ("value", "visitors", "previous_final", *EXTRA_COLUMNS):
@@ -662,19 +667,22 @@ def create_app(config=None):
                     items = []
                     for lineno, row in imported_rows(request.files.get("file")):
                         try:
-                            items.append(parse_reading(row, all_sites, all_resources))
+                            items.append(parse_reading(row, all_sites, all_resources, today=today))
                         except InputError as exc:
                             raise InputError(f"Строка {lineno}. {exc}") from exc
                     if not items:
                         raise InputError("Нет строк для загрузки.")
                 else:
-                    items = [parse_reading(form, all_sites, all_resources)]
+                    item = parse_reading(form, all_sites, all_resources, today=today)
+                    if editing is not None and editing["value"] is not None and item[3] is None:
+                        raise InputError("Укажите показание на конец месяца.")
+                    items = [item]
                 db = get_db()
                 with mutation(db):
                     permitted = {s["id"] for s in site_scope()}
                     if any(entry[0] not in permitted for entry in items):
                         abort(404)
-                    save_readings(db, items)
+                    save_readings(db, items, replace_fields=posted.keys() if editing is not None else frozenset())
                 flash(f"Сохранено записей: {len(items)}.", "success")
                 first_resource = next(resource for resource in resources if resource["id"] == items[0][1])
                 query = {"month": items[0][2], "resource": first_resource["code"]}
@@ -685,9 +693,18 @@ def create_app(config=None):
                 flash(str(exc) if isinstance(exc, InputError) else "Файл XLSX повреждён.", "error")
         visible = {s["id"] for s in sites}
         history = [r for r in get_db().execute(
-            """SELECT r.*, s.code, s.name, c.name AS resource, c.detail AS unit FROM readings r
-               JOIN sites s ON s.id=r.site_id JOIN catalog c ON c.id=r.resource_id
-               WHERE r.resource_id=? AND r.month=? ORDER BY s.code""", (opts["resource"]["id"], opts["month"]))
+            """WITH entries AS (
+                   SELECT site_id, resource_id, month FROM readings WHERE resource_id=:resource AND month=:month
+                   UNION
+                   SELECT site_id, resource_id, month FROM opening_readings WHERE resource_id=:resource AND month=:month
+               )
+               SELECT e.site_id, e.month, r.value, o.value AS start_value, o.recorded_on AS start_date,
+                      s.code, s.name, c.name AS resource, c.detail AS unit
+               FROM entries e
+               LEFT JOIN readings r USING (site_id, resource_id, month)
+               LEFT JOIN opening_readings o USING (site_id, resource_id, month)
+               JOIN sites s ON s.id=e.site_id JOIN catalog c ON c.id=e.resource_id
+               ORDER BY s.code""", {"resource": opts["resource"]["id"], "month": opts["month"]})
             if r["site_id"] in visible]
         feedback_site = request.args.get("feedback_site", type=int)
         feedback = reading_feedback(feedback_site, opts["resource"], opts["month"]) if can("advice_rating") and feedback_site in visible else None

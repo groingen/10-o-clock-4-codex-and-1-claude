@@ -106,11 +106,14 @@ class EnergyFollowupTest(unittest.TestCase):
                                    confirmed_cause="Освещение", action_taken="Настроили расписание").status_code, 303)
         with closing(connect(self.path)) as db, db:
             db.execute("UPDATE works SET finished='2025-11-12' WHERE id=?", (job["id"],))
-            other_id = db.execute("INSERT INTO works(site_id,type_id,title,due,state,finished) VALUES (1,11,'Другая мера','2025-11-14','done','2025-11-14')").lastrowid
+            other_id = db.execute("INSERT INTO works(site_id,type_id,title,due,state,finished) VALUES (1,11,'Другая мера','2025-12-01','done','2025-11-14')").lastrowid
             db.execute("INSERT INTO alert_reviews(site_id,resource_id,month,work_id) VALUES (1,1,'2025-09',?)", (other_id,))
         jobs = {work["id"]: work for work in self.client.get("/api/v1/works").json["items"]}
         self.assertEqual(jobs[job["id"]]["effect"]["status"], "overlapping_work")
         self.assertNotIn("estimated_reduction_cents", jobs[job["id"]]["effect"])
+        calendar = self.client.get("/works?month=2025-11").get_data(as_text=True)
+        self.assertNotIn("Другая мера", calendar)
+        self.assertIn("Отдельный эффект не рассчитан", calendar)
 
     def test_labelled_evaluation(self):
         results = evaluate()["by_resource"]

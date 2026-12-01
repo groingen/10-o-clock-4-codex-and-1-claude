@@ -23,6 +23,7 @@ def telemetry(db, options, *, peer_sites=None, review_thresholds=None):
             for rid, observations in rows.items():
                 pairs[rid].intersection_update(site["id"] for site, reading, _, _ in observations
                                                if reading["usage"] is not None and reading["coverage"] == 1)
+    monthly_coverage = {rid for rid, cohort in pairs.items() if sites and not cohort}
 
     for index, (period, rows) in enumerate(zip(months, reports)):
         for resource in resources:
@@ -37,7 +38,7 @@ def telemetry(db, options, *, peer_sites=None, review_thresholds=None):
                         "month": period, "value": value / 1000 if value is not None else None,
                         "anomaly": review, "deltaPercent": percent,
                     })
-                if value is None or site["id"] not in pairs[rid]:
+                if value is None or (rid not in monthly_coverage and site["id"] not in pairs[rid]):
                     continue
                 actual.append(value)
                 if expected is not None:
@@ -60,14 +61,17 @@ def telemetry(db, options, *, peer_sites=None, review_thresholds=None):
 
     streams = []
     for resource in resources:
-        stream = points[resource["id"]]
+        rid = resource["id"]
+        stream = points[rid]
+        use_monthly_coverage = rid in monthly_coverage and any(point["value"] is not None for point in stream)
         seasonal = [
             {"month": shift_month(month, offset), "value": past["value"], "count": past["count"],
              "baseline": None, "deltaPercent": None, "cost": None, "anomalyCount": 0, "isReference": True,
              "sourceMonth": past["month"]}
-            for offset, past in enumerate(stream[-12:-9], start=1)
+            for offset, past in enumerate(stream[-12:-9], start=1) if rid not in monthly_coverage
         ]
         streams.append({"code": resource["code"], "name": resource["name"], "unit": resource["detail"],
-                        "points": stream, "cohortCount": len(pairs[resource["id"]]), "seasonal": seasonal if any(item["value"] is not None for item in seasonal) else []})
+                        "points": stream, "cohortCount": len(pairs[rid]), "monthlyCoverage": use_monthly_coverage,
+                        "seasonal": seasonal if any(item["value"] is not None for item in seasonal) else []})
     return report, {"month": month, "total": len(sites), "active": active["code"],
                     "resourceStreams": streams, "sparks": sparks[active["code"]], "resourceSparks": sparks}

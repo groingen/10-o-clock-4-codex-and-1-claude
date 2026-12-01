@@ -461,8 +461,14 @@ def work_effects(db, sites, resources, works, today, *, review_thresholds=None):
             reading_months[pair].append(row["month"])
 
     events = defaultdict(list)
-    for work in closed:
-        events[work["site_id"], work["alert_resource_id"]].append(work)
+    for row in db.execute(
+        """SELECT w.id, w.site_id, a.resource_id, w.finished
+           FROM alert_reviews a JOIN works w ON w.id=a.work_id
+           WHERE w.state='done' AND w.finished IS NOT NULL"""
+    ):
+        pair = row["site_id"], row["resource_id"]
+        if pair in pairs:
+            events[pair].append((row["id"], row["finished"][:7]))
 
     effects = {}
     for work in closed:
@@ -475,7 +481,7 @@ def work_effects(db, sites, resources, works, today, *, review_thresholds=None):
             continue
         finished_month = work["finished"][:7]
         cutoff = max(start, finished_month)
-        other_months = [other["finished"][:7] for other in events[sid, rid] if other["id"] != work["id"]]
+        other_months = [month for work_id, month in events[sid, rid] if work_id != work["id"]]
         if any(start <= key <= cutoff for key in other_months):
             effects[work["id"]] = {"status": "overlapping_work", "before_month": start}
             continue

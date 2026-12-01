@@ -23,7 +23,7 @@ const graphExits = new WeakMap();
  * @typedef {{month: string, value: number|null, baseline: number|null, count: number, cost: number|null, priced: number,
  *   deltaPercent: number|null, anomalyCount: number, anomalyTag?: string|null, peakSite?: string|null, peakPercent?: number|null,
  *   isReference?: boolean, sourceMonth?: string}} Point
- * @typedef {{code: string, name: string, unit: string, points: Point[], seasonal: Point[]}} ResourceStream
+ * @typedef {{code: string, name: string, unit: string, points: Point[], seasonal: Point[], monthlyCoverage: boolean}} ResourceStream
  * @typedef {{month: string, total: number, active: string, resourceStreams: ResourceStream[]}} ChartData
  */
 
@@ -356,6 +356,7 @@ class TelemetryChart {
     this.figure = container.querySelector('[data-figure]');
     this.slider = container.querySelector('[data-period-slider]');
     this.tooltip = new FloatingTooltip(container.querySelector('[data-tooltip]'));
+    this.coverageNote = container.querySelector('[data-chart-coverage]');
     this.detail = container.querySelector('[data-chart-detail]');
     this.detailDefault = this.detail.getAttribute('href');
     this.detailDestination = new URL(this.detail.dataset.chartDestination, location.href);
@@ -423,11 +424,14 @@ class TelemetryChart {
 
   render(change, animate = true) {
     if (!this.ready || !this.stream) return;
+    const ridge = this.mode === 'ridge';
+    this.coverageNote.hidden = ridge
+      ? !this.data.resourceStreams.some(stream => stream.monthlyCoverage)
+      : !this.stream.monthlyCoverage;
     const width = this.figure.clientWidth;
     const height = this.figure.clientHeight;
     if (!width || !height) return;
     if (!change && this.layout?.width === width && this.layout?.height === height) return;
-    const ridge = this.mode === 'ridge';
     const currentIndex = this.stream.points.length - 1;
     const points = ridge ? this.stream.points : [...this.stream.points, ...this.stream.seasonal];
     const peakIndex = ridge ? -1 : points.reduce((best, point, index) =>
@@ -544,8 +548,11 @@ class TelemetryChart {
     );
     const lines = [];
     if (ridge) {
-      for (const stream of this.data.resourceStreams) lines.push([stream.name, tooltipValue(stream.points[index].value, stream)]);
-      lines.push(['Выборка', 'Постоянная для каждого ресурса']);
+      for (const stream of this.data.resourceStreams) {
+        const monthPoint = stream.points[index];
+        const volume = tooltipValue(monthPoint.value, stream);
+        lines.push([stream.name, this.data.total > 1 ? `${volume} · ${monthPoint.count} из ${this.data.total}` : volume]);
+      }
     } else if (point.isReference) {
       lines.push(['Сезонный ориентир', tooltipValue(point.value, this.stream)], ['Исходный месяц', monthLabel(point.sourceMonth)]);
     } else {
@@ -553,7 +560,7 @@ class TelemetryChart {
       if (point.baseline !== null) lines.push(['Ориентир', tooltipValue(point.baseline, this.stream)]);
       if (point.deltaPercent !== null) lines.push(['К ориентиру', percentages.format(point.deltaPercent) + '%']);
       if (point.cost !== null) lines.push(['Начислено', rubles.format(point.cost) + ' ₽' + (point.priced < point.count ? ' (неполный охват)' : '')]);
-      lines.push(['Отделений на графике', String(point.count)]);
+      lines.push(['Отделений на графике', `${point.count} из ${this.data.total}`]);
       if (point.anomalyCount) lines.push(['Выше ориентира', point.anomalyTag || 'Отделений: ' + point.anomalyCount]);
     }
     if (index === this.selected) this.slider.setAttribute('aria-valuetext', [month, ...lines.map(([key, value]) => key + ' ' + value)].join('. '));

@@ -9,6 +9,7 @@ from datetime import date
 from pathlib import Path
 from statistics import median
 from unittest.mock import patch
+from zipfile import ZipFile
 
 from openpyxl import Workbook, load_workbook
 
@@ -19,6 +20,9 @@ from server.metrics import cents, deviation, month_usage
 
 class EnergyAppTest(unittest.TestCase):
     def setUp(self):
+        clock = patch("server.app.date", wraps=date)
+        self.addCleanup(clock.stop)
+        clock.start().today.return_value = date(2026, 12, 1)
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.db = Path(self.directory.name) / "test.sqlite3"
@@ -138,6 +142,27 @@ class EnergyAppTest(unittest.TestCase):
         water_overview = self.client.get("/?resource=water&month=2026-10").get_data(as_text=True)
         self.assertRegex(water_overview, r'class="incident-title"><strong>[^<]+ — отклонение по ресурсу «вода» ')
 
+    def test_chart_keeps_available_months_when_no_site_has_a_complete_history(self):
+        with closing(connect(self.db)) as db, db:
+            db.execute(
+                """DELETE FROM readings WHERE month='2026-03'
+                   AND resource_id=(SELECT id FROM catalog WHERE kind='resource' AND code='water')"""
+            )
+        result = self.analytics("&resource=water")
+        markup = self.client.get("/analytics?month=2026-10&resource=water").get_data(as_text=True)
+        self.assertIn("data-chart-coverage>Охват по месяцам может различаться", markup)
+        telemetry = json.loads(re.search(r'data-telemetry-input>(.*?)</script>', markup).group(1))
+        stream = next(item for item in telemetry["resourceStreams"] if item["code"] == "water")
+        self.assertTrue(stream["monthlyCoverage"])
+        self.assertEqual(stream["cohortCount"], 0)
+        self.assertEqual(stream["seasonal"], [])
+        points = {point["month"]: point for point in stream["points"]}
+        self.assertIsNone(points["2026-03"]["value"])
+        self.assertGreater(points["2026-02"]["count"], 0)
+        self.assertGreater(points["2026-10"]["count"], 0)
+        self.assertEqual(points["2026-10"]["count"], result["covered"])
+        self.assertEqual(points["2026-10"]["value"], result["total_usage"] / 1000)
+
     def test_water_ocr_requires_permission_and_leaves_saving_to_readings_form(self):
         endpoint = "/api/v1/readings/ocr"
         ocr = self.app.extensions["water_meter_ocr"]
@@ -229,6 +254,48 @@ class EnergyAppTest(unittest.TestCase):
         self.assertEqual(north["now"]["usage"], 45750)
         self.assertAlmostEqual(north["per_visitor"], 0.22875)
 
+    def test_resaving_or_importing_keeps_old_meter_reading(self):
+        with closing(connect(self.db)) as db, db:
+            water = db.execute("SELECT id FROM catalog WHERE kind='resource' AND code='water'").fetchone()[0]
+            db.execute("DELETE FROM readings WHERE site_id=1 AND resource_id=?", (water,))
+            db.execute("DELETE FROM opening_readings WHERE site_id=1 AND resource_id=?", (water,))
+        fields = {"site_code": "ЭК-001", "resource": "water"}
+        base = self.post("/readings", **fields, month="2026-09", value="100")
+        replacement = self.post("/readings", **fields, month="2026-10", value="130", previous_final="150")
+        repeated = self.post("/readings", **fields, month="2026-10", value="130", previous_final="")
+        csv_data = io.BytesIO("site_code;resource;month;value\nЭК-001;water;2026-10;130\n".encode())
+        imported = self.post("/readings", action="import", file=(csv_data, "readings.csv"))
+        self.assertEqual([r.status_code for r in (base, replacement, repeated, imported)], [303] * 4)
+        with closing(connect(self.db)) as db:
+            previous, current = db.execute(
+                "SELECT * FROM readings WHERE site_id=1 AND resource_id=? ORDER BY month", (water,),
+            ).fetchall()
+        self.assertEqual(current["previous_final"], 150_000)
+        self.assertEqual(month_usage(current, previous), 180_000)
+
+        edit = self.client.get("/readings?edit=1&site=ЭК-001&resource=water&month=2026-10")
+        self.assertEqual(edit.status_code, 200)
+        cleared = self.post("/readings?edit=1&site=ЭК-001&resource=water&month=2026-10",
+                            value="130", previous_final="")
+        self.assertEqual(cleared.status_code, 303)
+        with closing(connect(self.db)) as db:
+            current = db.execute(
+                "SELECT * FROM readings WHERE site_id=1 AND resource_id=? AND month='2026-10'", (water,),
+            ).fetchone()
+        self.assertIsNone(current["previous_final"])
+
+    def test_damaged_xlsx_shows_import_error(self):
+        original = io.BytesIO()
+        Workbook().save(original)
+        damaged = io.BytesIO()
+        with ZipFile(original) as source, ZipFile(damaged, "w") as archive:
+            for name in source.namelist():
+                archive.writestr(name, b"<Types>" if name == "[Content_Types].xml" else source.read(name))
+        damaged.seek(0)
+        response = self.post("/readings", action="import", file=(damaged, "damaged.xlsx"))
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Не удалось прочитать файл", response.get_data(as_text=True))
+
     def test_import_transaction_and_access_scope(self):
         self.assertEqual(self.post("/role", role="staff").status_code, 303)
         self.assertEqual(len(self.client.get("/api/v1/sites").json["items"]), 1)
@@ -249,6 +316,31 @@ class EnergyAppTest(unittest.TestCase):
         ok = self.post("/readings", action="import", file=(io.BytesIO(("site_code;resource;month;value\n" + good).encode()), "valid.csv"))
         self.assertEqual(ok.status_code, 303)
         self.assertEqual(self.client.post("/readings", data={"site_code": "ЭК-001"}).status_code, 400)
+
+    def test_future_readings_are_rejected_and_legacy_future_rows_do_not_select_the_period(self):
+        self.post("/role", role="staff")
+        fields = {"site_code": "ЭК-001", "resource": "water"}
+        future_month = self.post("/readings", **fields, month="2099-01", value="900000")
+        self.assertIn("Показания за будущий месяц сохранить нельзя", future_month.get_data(as_text=True))
+        future_date = self.post("/readings", **fields, month="2026-12", start_date="2026-12-02", start_value="100")
+        self.assertIn("Дата стартового показания не может быть в будущем", future_date.get_data(as_text=True))
+
+        payload = ("site_code;resource;month;value\n"
+                   "ЭК-001;water;2026-11;900000\n"
+                   "ЭК-001;water;2099-01;900001\n")
+        imported = self.post("/readings", action="import", file=(io.BytesIO(payload.encode()), "future.csv"))
+        self.assertIn("Строка 3. Показания за будущий месяц сохранить нельзя", imported.get_data(as_text=True))
+        with closing(connect(self.db)) as db, db:
+            self.assertIsNone(db.execute("SELECT 1 FROM readings WHERE month>'2026-10'").fetchone())
+            db.execute(
+                """INSERT INTO readings(site_id,resource_id,month,value)
+                   SELECT 1,id,'2099-01',900001000 FROM catalog WHERE kind='resource' AND code='water'"""
+            )
+
+        self.post("/role", role="leader")
+        report = self.client.get("/api/v1/analytics?resource=water").json
+        self.assertEqual(report["month"], "2026-10")
+        self.assertGreater(report["covered"], 0)
 
     def test_dictionaries_create_site_and_xlsx(self):
         self.post("/role", role="admin")
@@ -353,15 +445,64 @@ class EnergyAppTest(unittest.TestCase):
         row = next(r for r in report["rows"] if r["site"]["code"] == "NEW")
         self.assertIsNone(row["now"]["usage"])
         self.assertEqual(row["now"]["start_date"], "2026-10-16")
+        journal = self.client.get(response.location).get_data(as_text=True).split("Журнал показаний", 1)[1]
+        self.assertIn("<small>NEW</small>", journal)
+        self.assertIn("Ожидается итоговое", journal)
+        self.assertIn('datetime="2026-10-16"', journal)
+        edit = "/readings?edit=1&site=NEW&resource=electricity&month=2026-10"
+        form = self.client.get(edit)
+        self.assertEqual(form.status_code, 200)
+        self.assertRegex(form.get_data(as_text=True), r'name="start_value"[^>]*value="120"')
+        self.assertEqual(self.post(edit, value="", start_value="121").status_code, 303)
         peers = [r for r in report["rows"] if r["site"]["region"] == "Москва"
                  and r["site"]["type_id"] == 5 and r["site"]["code"] != "NEW" and r["now"]["usage"] is not None]
         monthly = median(r["now"]["usage"] / r["site"]["area"] * 100 for r in peers)
-        response = self.post("/readings", site_code="NEW", resource="electricity", month="2026-10", value="128")
+        response = self.post(edit, value="129")
         self.assertEqual(response.status_code, 303)
         row = next(r for r in self.analytics()["rows"] if r["site"]["code"] == "NEW")
         self.assertEqual(row["now"]["usage"], 8000)
         self.assertEqual(row["now"]["observed_days"], 16)
         self.assertEqual(row["expected"]["usage"], round(monthly * 16 / 31))
+        journal = self.client.get(response.location).get_data(as_text=True).split("Журнал показаний", 1)[1]
+        self.assertEqual(journal.count("<small>NEW</small>"), 1)
+        self.assertIn("Стартовое 121", journal)
+        self.assertIn("129 кВт·ч", journal)
+
+        moved = self.post("/readings", site_code="NEW", resource="electricity", month="2026-09",
+                          start_date="2026-09-30", start_value="100")
+        self.assertIn("Стартовое показание уже сохранено за другой месяц", moved.get_data(as_text=True))
+        current = next(r["now"] for r in self.analytics()["rows"] if r["site"]["code"] == "NEW")
+        self.assertEqual((current["start_date"], current["usage"]), ("2026-10-16", 8000))
+
+    def test_edit_clears_only_explicitly_blank_shared_monthly_fields(self):
+        edit = "/readings?edit=1&site=ЭК-001&resource=water&month=2026-10"
+
+        def current():
+            return next(row["now"] for row in self.analytics("&resource=water")["rows"]
+                        if row["site"]["code"] == "ЭК-001")
+
+        self.assertEqual(self.post(edit, visitors="1234", working_days="11", heating_degree_days="222.5").status_code, 303)
+        self.assertEqual((current()["visitors"], current()["working_days"], current()["heating_degree_days"]),
+                         (1234, 11, 222.5))
+
+        # Blank cells in an import still mean that no monthly conditions were supplied.
+        value = current()["value"] / 1000
+        csv_file = io.BytesIO(f"site_code,resource,month,value,visitors,working_days,heating_degree_days\n"
+                              f"ЭК-001,water,2026-10,{value},,,\n".encode())
+        self.assertEqual(self.post("/readings", action="import", file=(csv_file, "readings.csv")).status_code, 303)
+        before = current()
+        self.assertEqual((before["visitors"], before["working_days"], before["heating_degree_days"]), (1234, 11, 222.5))
+
+        self.assertEqual(self.post(edit, working_days="", heating_degree_days="0").status_code, 303)
+        cleared = current()
+        self.assertEqual((cleared["visitors"], cleared["heating_degree_days"]), (1234, 0))
+        self.assertEqual(cleared["heating_degree_days_source"], "recorded")
+        self.assertNotEqual(cleared["working_days_source"], "recorded")
+
+        self.assertEqual(self.post(edit, visitors="", heating_degree_days="").status_code, 303)
+        cleared = current()
+        self.assertIsNone(cleared["visitors"])
+        self.assertNotEqual(cleared["heating_degree_days_source"], "recorded")
 
     def test_disputed_baseline_uses_working_days_and_heating_degree_days(self):
         with closing(connect(self.db)) as db, db:

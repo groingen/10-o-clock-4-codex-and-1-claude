@@ -166,6 +166,8 @@
     <div class="telemetry-figure" data-figure aria-hidden="true"></div>
     <div class="telemetry-tooltip" data-tooltip hidden></div>
   </div>
+  {% set active_stream = visuals.resourceStreams|selectattr('code', 'eq', resource.code)|first %}
+  <div class="telemetry-legend" data-chart-coverage{% if not active_stream.monthlyCoverage %} hidden{% endif %}>Охват по месяцам может различаться</div>
   <script type="application/json" data-telemetry-input>{{ dict(month=visuals.month, total=visuals.total, active=visuals.active, resourceStreams=visuals.resourceStreams)|tojson }}</script>
   <noscript><p class="empty">Для переключения графиков включите JavaScript.</p></noscript>
 </section>

@@ -1,6 +1,7 @@
 export function bindReadingForm(form) {
   if (!form) return;
-  const { value, start_date: startDate, start_value: startValue, previous_final: oldMeter, resource, csrf } = form.elements;
+  const { value, start_date: startDate, start_value: startValue, previous_final: oldMeter,
+    site_code: site, resource, month, csrf } = form.elements;
   function requireClosingReading() {
     value.required = Boolean(oldMeter.value.trim() || !startDate.value || !startValue.value.trim());
   }
@@ -16,6 +17,7 @@ export function bindReadingForm(form) {
   const status = widget.querySelector('[data-meter-status]');
   let pending;
   let candidate;
+  let photoReading;
 
   function say(message, error = false) {
     status.textContent = message;
@@ -35,15 +37,29 @@ export function bindReadingForm(form) {
 
   function syncResource() {
     widget.hidden = (resource?.value || widget.dataset.resource) !== 'water';
-    if (widget.hidden) {
-      if (file) file.value = '';
-      reset();
-    }
   }
-  resource?.addEventListener('change', syncResource);
+
+  function clearPhotoReading() {
+    if (photoReading) value.value = '';
+    photoReading = undefined;
+  }
+
+  function resetContext() {
+    clearPhotoReading();
+    if (file) file.value = '';
+    syncResource();
+    reset();
+  }
+  for (const input of [site, resource, month]) input?.addEventListener('change', resetContext);
   syncResource();
   if (!file) return;
-  file.addEventListener('change', reset);
+  value.addEventListener('input', () => {
+    if (photoReading === 'applied') photoReading = 'corrected';
+  });
+  file.addEventListener('change', () => {
+    if (photoReading === 'applied') clearPhotoReading();
+    reset();
+  });
 
   read.addEventListener('click', async () => {
     reset();
@@ -86,7 +102,8 @@ export function bindReadingForm(form) {
 
   apply.addEventListener('click', () => {
     if (candidate == null) return;
-    value.value = candidate;
+    value.value = String(Number(candidate));
+    photoReading = 'applied';
     value.focus();
   });
 }

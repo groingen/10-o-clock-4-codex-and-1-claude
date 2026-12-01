@@ -17,7 +17,7 @@
       <label class="field"><span>Ресурс</span><select name="resource" required>{% for resource in resources %}<option value="{{ resource.code }}"{% if resource.code == form.get('resource') %} selected{% endif %}>{{ resource.name }}, {{ resource.detail }}</option>{% endfor %}</select></label>
       {{ month_picker('reading-month', form.get('month',opts.month), name='month', labeled=true) }}
       {% endif %}
-      {{ field('Показание на конец месяца','value',form.get('value',''),required=false,attrs='inputmode="decimal"',placeholder='Например, 12 845,7') }}
+      {{ field('Показание на конец месяца','value',form.get('value',''),required=editing and editing.value is not none,attrs='inputmode="decimal"',placeholder='Например, 12 845,7') }}
       {{ field('Посетители за месяц','visitors',form.get('visitors',''),type='number',required=false,attrs='min="0" step="1"') }}
     </div>
     <details class="meter-ocr" data-meter-ocr data-resource="{{ form.get('resource','') }}" data-endpoint="{{ url_for('api_reading_ocr') }}"{% if form.get('resource') != 'water' %} hidden{% endif %}>
@@ -34,7 +34,7 @@
       </div>
       {% else %}<p>Модель распознавания пока не подключена. Показание можно ввести вручную.</p>{% endif %}
     </details>
-    <details{% if form.get('start_value') or form.get('start_date') or form.get('working_days') or form.get('heating_degree_days') %} open{% endif %}>
+    <details{% if form.get('start_date') or form.get('working_days') not in (none, '') or form.get('heating_degree_days') not in (none, '') %} open{% endif %}>
       <summary>Первый месяц и условия расчёта</summary>
       <p>Для первого месяца заполните стартовое показание и дату. Итог можно внести позже.</p>
       <div class="form-grid">
@@ -80,7 +80,10 @@
   <div class="panel-title"><div><h2>Журнал показаний</h2><p>{{ history|length }} записей, {{ month_label(opts.month) }}</p></div></div>
   {{ report_controls(opts, 'readings') }}
   <div class="table-wrap table-in-panel"><table><thead><tr><th>Отделение</th><th>Ресурс</th><th>Месяц</th><th class="numeric">На счётчике</th>{% if can('reading') %}<th>Действия</th>{% endif %}</tr></thead><tbody>
-  {% for row in history %}<tr><td><a class="item-title" href="{{ url_for('site_detail',site_id=row.site_id) }}">{{ row.name }}</a><small>{{ row.code }}</small></td><td>{{ row.resource }}</td><td>{{ month_label(row.month) }}</td><td class="numeric">{{ number(row.value/1000,3) }} {{ row.unit }}</td>
+  {% for row in history %}<tr><td><a class="item-title" href="{{ url_for('site_detail',site_id=row.site_id) }}">{{ row.name }}</a><small>{{ row.code }}</small></td><td>{{ row.resource }}</td><td>{{ month_label(row.month) }}</td><td class="numeric">
+    {% if row.value is not none %}{{ number(row.value/1000,3) }} {{ row.unit }}{% else %}Ожидается итоговое{% endif %}
+    {% if row.start_value is not none %}<small>Стартовое {{ number(row.start_value/1000,3) }} {{ row.unit }} от <time datetime="{{ row.start_date }}">{{ row.start_date[8:10] }}.{{ row.start_date[5:7] }}.{{ row.start_date[:4] }}</time></small>{% endif %}
+    </td>
     {% if can('reading') %}<td><a href="{{ url_for('readings', edit=1, site=row.code, month=row.month, resource=opts.resource.code) }}" aria-label="Изменить показания: {{ row.name }}">Изменить</a></td>{% endif %}
   </tr>{% else %}<tr><td colspan="{{ 5 if can('reading') else 4 }}" class="empty">Показаний по выбранным условиям пока нет.</td></tr>{% endfor %}
   </tbody></table></div>

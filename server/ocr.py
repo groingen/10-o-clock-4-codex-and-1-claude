@@ -12,6 +12,7 @@ from .imports import InputError
 
 PHOTO_BYTES = 3_500_000
 PHOTO_PIXELS = 16_000_000
+MIN_DISPLAY_CONFIDENCE = 0.40
 
 
 class OcrUnavailable(RuntimeError):
@@ -87,6 +88,8 @@ class WaterMeterOCR:
         except (ImportError, OSError, ValueError, KeyError, TypeError, RuntimeError, UnpicklingError) as exc:
             raise OcrUnavailable from exc
 
+        if result["detection_confidence"] < MIN_DISPLAY_CONFIDENCE:
+            raise InputError("Табло счётчика не найдено. Снимите его крупнее или введите показание вручную.")
         reading = result.get("reading", "")
         if not isinstance(reading, str) or re.fullmatch(r"[0-9]{5}", reading) is None:
             raise InputError("На снимке не удалось прочитать показание. Снимите табло крупнее или введите число вручную.")

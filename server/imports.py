@@ -94,7 +94,7 @@ def imported_rows(upload):
             yield from _records(csv.reader(io.StringIO(text), delimiter=delimiter))
         else:
             raise InputError("Поддерживаются .csv и .xlsx.")
-    except (InvalidFileException, OSError, KeyError, csv.Error, UnicodeError) as exc:
+    except (InvalidFileException, OSError, KeyError, SyntaxError, csv.Error, UnicodeError) as exc:
         raise InputError("Не удалось прочитать файл. Проверьте шаблон импорта.") from exc
 
 
@@ -111,12 +111,14 @@ def _records(source):
         yield number, dict(zip(header, row))
 
 
-def parse_reading(data, sites_by_code, resources_by_code):
+def parse_reading(data, sites_by_code, resources_by_code, *, today):
     site = sites_by_code.get(str(data.get("site_code") or "").strip())
     resource = resources_by_code.get(str(data.get("resource") or "").strip())
     if site is None or resource is None:
         raise InputError("Код отделения или ресурса неизвестен либо недоступен для этой роли.")
     month = as_month(data.get("month"))
+    if month > today.strftime("%Y-%m"):
+        raise InputError("Показания за будущий месяц сохранить нельзя.")
     previous = data.get("previous_final")
     visitors = data.get("visitors")
     start_value, start_date = data.get("start_value"), data.get("start_date")
@@ -127,6 +129,8 @@ def parse_reading(data, sites_by_code, resources_by_code):
         recorded_on = as_date(start_date)
         if recorded_on[:7] != month:
             raise InputError("Дата стартового показания должна быть в первом месяце учёта.")
+        if recorded_on > today.isoformat():
+            raise InputError("Дата стартового показания не может быть в будущем.")
         extras["opening"] = (recorded_on, as_number(start_value, "стартовое показание", scale=1000))
     value = data.get("value")
     if value not in (None, ""):
@@ -148,7 +152,7 @@ def parse_reading(data, sites_by_code, resources_by_code):
     )
 
 
-def save_readings(conn, entries):
+def save_readings(conn, entries, *, replace_fields=frozenset()):
     seen, attendance, sequences = set(), {}, set()
     conditions, openings = {}, {}
     for site_id, resource_id, month, value, previous_final, visitors, extras in entries:
@@ -160,10 +164,12 @@ def save_readings(conn, entries):
         if value is not None:
             conn.execute(
                 """INSERT INTO readings VALUES (?,?,?,?,?)
-                     ON CONFLICT(site_id,resource_id,month) DO UPDATE SET value=excluded.value,previous_final=excluded.previous_final""",
-                (site_id, resource_id, month, value, previous_final),
+                     ON CONFLICT(site_id,resource_id,month) DO UPDATE SET value=excluded.value,
+                       previous_final=CASE WHEN ? THEN excluded.previous_final
+                                           ELSE COALESCE(excluded.previous_final, readings.previous_final) END""",
+                (site_id, resource_id, month, value, previous_final, "previous_final" in replace_fields),
             )
-        if visitors is not None:
+        if visitors is not None or "visitors" in replace_fields:
             key = site_id, month
             if key in attendance and attendance[key] != visitors:
                 raise InputError("Для одного отделения и месяца указано разное число посетителей.")
@@ -174,31 +180,41 @@ def save_readings(conn, entries):
                 raise InputError("У одного ресурса отделения может быть только одно стартовое показание.")
             openings[pair] = month, *extras["opening"]
         for field, label in (("working_days", "рабочих дней"), ("heating_degree_days", "градусо-суток отопления")):
-            if field not in extras:
+            if field not in extras and field not in replace_fields:
                 continue
+            amount = extras.get(field)
             month_conditions = conditions.setdefault((site_id, month), {})
-            if field in month_conditions and month_conditions[field] != extras[field]:
+            if field in month_conditions and month_conditions[field] != amount:
                 raise InputError(f"Для одного отделения и месяца указано разное число {label}.")
-            month_conditions[field] = extras[field]
+            month_conditions[field] = amount
+    conn.executemany(
+        "DELETE FROM attendance WHERE site_id=? AND month=?",
+        [(sid, month) for (sid, month), count in attendance.items() if count is None],
+    )
     conn.executemany(
         """INSERT INTO attendance VALUES (?,?,?)
              ON CONFLICT(site_id,month) DO UPDATE SET visitors=excluded.visitors""",
-        [(sid, month, count) for (sid, month), count in attendance.items()],
+        [(sid, month, count) for (sid, month), count in attendance.items() if count is not None],
     )
     conn.executemany(
         """INSERT INTO monthly_conditions VALUES (?,?,?,?)
            ON CONFLICT(site_id,month) DO UPDATE SET
-             working_days=COALESCE(excluded.working_days,monthly_conditions.working_days),
-             heating_degree_days=COALESCE(excluded.heating_degree_days,monthly_conditions.heating_degree_days)""",
-        [(sid, month, data.get("working_days"), data.get("heating_degree_days"))
+             working_days=CASE WHEN ? THEN excluded.working_days ELSE monthly_conditions.working_days END,
+             heating_degree_days=CASE WHEN ? THEN excluded.heating_degree_days ELSE monthly_conditions.heating_degree_days END""",
+        [(sid, month, data.get("working_days"), data.get("heating_degree_days"),
+          "working_days" in data, "heating_degree_days" in data)
          for (sid, month), data in conditions.items()],
     )
-    conn.executemany(
-        """INSERT INTO opening_readings VALUES (?,?,?,?,?)
-           ON CONFLICT(site_id,resource_id) DO UPDATE SET
-             month=excluded.month,recorded_on=excluded.recorded_on,value=excluded.value""",
-        [(*pair, *opening) for pair, opening in openings.items()],
-    )
+    for pair, opening in openings.items():
+        updated = conn.execute(
+            """INSERT INTO opening_readings VALUES (?,?,?,?,?)
+               ON CONFLICT(site_id,resource_id) DO UPDATE SET
+                 recorded_on=excluded.recorded_on,value=excluded.value
+               WHERE opening_readings.month=excluded.month""",
+            (*pair, *opening),
+        )
+        if updated.rowcount == 0:
+            raise InputError("Стартовое показание уже сохранено за другой месяц. Исправьте его в журнале показаний.")
     for site_id, resource_id in sequences:
         sequence = list(conn.execute(
             "SELECT * FROM readings WHERE site_id=? AND resource_id=? ORDER BY month", (site_id, resource_id)
